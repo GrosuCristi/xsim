@@ -2,7 +2,7 @@
 //! the [`PartForm`] in sync with them and applies the edit to the editor.
 //! The sections it renders are built in [`super::sections`].
 
-use super::form::{FieldStatus, PartForm};
+use super::form::PartForm;
 use super::spec::FieldId;
 use super::waveform::WaveKind;
 use crate::SchematicEditor;
@@ -31,8 +31,9 @@ pub(crate) struct PropertiesView {
     editor: Entity<SchematicEditor>,
     component: Id,
     pub(super) read_only: bool,
-    /// Why the last apply was refused by the editor.
-    pub(super) apply_error: Option<String>,
+    /// Whether the editor refused the last apply, and the designator has
+    /// not changed since.
+    refused: bool,
     /// Library metadata of the chosen model; `None` when it is unknown.
     pub(super) model: Option<ModelSummary>,
     /// Holds the focus while no control in the form has it (after a click
@@ -63,7 +64,7 @@ impl PropertiesView {
             editor,
             component: component.id,
             read_only,
-            apply_error: None,
+            refused: false,
             model: None,
             focus: cx.focus_handle(),
             wave_body: cx.focus_handle(),
@@ -149,17 +150,14 @@ impl PropertiesView {
     fn text_changed(&mut self, id: FieldId, text: String, cx: &mut Context<Self>) {
         self.form.set_text(id, text);
         if id == FieldId::Designator {
-            self.apply_error = None;
+            self.refused = false;
         }
         cx.notify();
     }
 
-    /// Status of the designator, including a refusal by the editor.
-    pub(super) fn designator_status(&self) -> FieldStatus {
-        match &self.apply_error {
-            Some(message) => FieldStatus::Invalid(message.clone()),
-            None => self.form.designator_status(),
-        }
+    /// Whether the designator is rejected, by the form or by the editor.
+    pub(super) fn designator_is_invalid(&self) -> bool {
+        self.refused || self.form.designator_error().is_some()
     }
 
     pub(super) fn set_wave_kind(
@@ -277,15 +275,15 @@ impl PropertiesView {
         match result {
             Ok(()) => {
                 self.form.mark_applied(name, part);
-                self.apply_error = None;
+                self.refused = false;
             }
-            Err(message) => {
-                self.apply_error = Some(message);
+            Err(_) => {
+                self.refused = true;
                 self.focus_field(FieldId::Designator, window, cx);
             }
         }
         cx.notify();
-        self.apply_error.is_none()
+        !self.refused
     }
 
     fn focus_field(&self, id: FieldId, window: &mut Window, cx: &mut Context<Self>) {
@@ -313,7 +311,7 @@ impl Render for PropertiesView {
             .children(self.value_section(cx))
             .children(self.control_section(cx))
             .children(self.switch_section(cx))
-            .children(self.source_sections(cx))
+            .children(self.transient_section(cx))
             .children(self.model_section(cx))
             .children(self.ground_note(cx))
     }

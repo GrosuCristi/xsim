@@ -3,14 +3,51 @@
 
 use super::Workspace;
 use crate::actions::*;
-use crate::diagnostics::{Counts, Diagnostic};
-use crate::ui::{hint, severity_icon};
+use crate::diagnostics::{Counts, Diagnostic, Severity};
+use crate::ids::TabId;
+use crate::ui::{hint, severity_icon, testable};
 use gpui_kit::component::{
     ActiveTheme, Disableable, IconName, Sizable,
     button::{Button, ButtonVariants},
     h_flex, v_flex,
 };
 use gpui_kit::{prelude::*, *};
+
+/// Error and warning counts in the schematic's status bar.
+pub(super) fn problem_counts(
+    workspace: &WeakEntity<Workspace>,
+    tab: TabId,
+    cx: &App,
+) -> Option<AnyElement> {
+    let counts = workspace.upgrade()?.read(cx).diagnostics.counts(tab);
+    let label = format!(
+        "Show problems, {}",
+        counts_text(Counts { infos: 0, ..counts })
+    );
+    let workspace = workspace.clone();
+    Some(
+        testable(
+            "status-problems",
+            Button::new("status-problems")
+                .xsmall()
+                .ghost()
+                .child(
+                    h_flex()
+                        .gap_1()
+                        .child(severity_icon(Severity::Error, cx))
+                        .child(counts.errors.to_string())
+                        .child(severity_icon(Severity::Warning, cx))
+                        .child(counts.warnings.to_string()),
+                )
+                .accessibility_label(label)
+                .tooltip("Show problems")
+                .on_click(move |_, _, cx| {
+                    workspace.update(cx, Workspace::toggle_diagnostics).ok();
+                }),
+        )
+        .into_any_element(),
+    )
+}
 
 impl Workspace {
     /// The dock with the problems of the project and the active circuit.

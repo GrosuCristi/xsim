@@ -1,9 +1,9 @@
-//! The sections of the properties form: general, value, a switch's control
-//! source and model, DC & AC and semiconductor model, plus the shared
-//! section/field-grid builders. The transient section has its own module.
+//! The sections of the properties form: general (with a source's DC & AC
+//! fields beside it), value, a switch's control source and model, and
+//! semiconductor model, plus the shared section/field-grid builders. The
+//! transient section has its own module.
 
 use super::field::{Field, FieldParts};
-use super::form::FieldStatus;
 use super::spec::{self, FieldId, FieldSpec};
 use super::view::PropertiesView;
 use crate::library_browser::pressable;
@@ -25,6 +25,9 @@ use xsim_project::PartKind;
 pub(super) const COMPACT_FIELD_WIDTH: f32 = 6.5;
 /// Gap between field columns in rems.
 const COLUMN_GAP: f32 = 0.75;
+/// Space in rems above the labels of every row of fields but the first, on
+/// top of the grid's own gap, so a label reads as its own input's.
+const ROW_GAP: f32 = 0.5;
 
 /// Width in rems of `columns` compact field columns and the gaps between
 /// them.
@@ -44,13 +47,13 @@ pub(super) fn section(title: &'static str, cx: &App) -> Div {
 }
 
 /// `fields` in `columns` equally wide columns: [`COMPACT_FIELD_WIDTH`] each
-/// when `compact`, else sharing the full width. Labels, inputs and messages
-/// take a grid row each, so the inputs of a row stay in line when a label
-/// or a message wraps, and every label sits right above its input.
+/// when `compact`, else sharing the full width. Labels and inputs take a
+/// grid row each, so the inputs of a row stay in line when a label wraps,
+/// and every label sits right above its input.
 pub(super) fn field_grid(columns: u16, compact: bool, fields: Vec<FieldParts>) -> Div {
     let count = usize::from(columns.max(1));
     let blanks = |n: usize| (0..n).map(|_| div().into_any_element());
-    let mut cells = Vec::new();
+    let mut cells: Vec<AnyElement> = Vec::new();
     let mut fields = fields.into_iter();
     loop {
         let row: Vec<FieldParts> = fields.by_ref().take(count).collect();
@@ -58,28 +61,26 @@ pub(super) fn field_grid(columns: u16, compact: bool, fields: Vec<FieldParts>) -
             break;
         }
         let missing = count - row.len();
+        let first = cells.is_empty();
         let labelled = row.iter().any(|field| field.label.is_some());
         let mut labels = Vec::with_capacity(count);
         let mut inputs = Vec::with_capacity(count);
-        let mut messages = Vec::with_capacity(count);
         for field in row {
             labels.push(
                 v_flex()
                     .min_w_0()
                     .justify_end()
+                    .when(!first, |label| label.pt(rems(ROW_GAP)))
                     .children(field.label)
                     .into_any_element(),
             );
             inputs.push(field.input);
-            messages.push(field.message);
         }
         if labelled {
             cells.extend(labels);
             cells.extend(blanks(missing));
         }
         cells.extend(inputs);
-        cells.extend(blanks(missing));
-        cells.extend(messages);
         cells.extend(blanks(missing));
     }
     div()
@@ -103,7 +104,7 @@ impl PropertiesView {
         self.form.is_source()
     }
 
-    /// A numeric field of the form with its unit and status, labelled when
+    /// A numeric field of the form with its unit and validity, labelled when
     /// `label`; `None` while it has no input.
     fn numeric(&self, spec: &FieldSpec, label: bool, selector: String) -> Option<Field> {
         self.input(spec.id)?;
@@ -111,7 +112,7 @@ impl PropertiesView {
             label: label.then_some(spec.label),
             selector,
             unit: spec.unit.symbol(),
-            status: self.form.status(spec),
+            invalid: self.form.field_error(spec).is_some(),
             disabled: self.read_only,
         })
     }
@@ -147,22 +148,38 @@ impl PropertiesView {
         field_grid(columns, self.compact(), fields)
     }
 
-    pub(super) fn general_section(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The designator; a source's DC & AC fields share its row (D28).
+    pub(super) fn general_section(&self, cx: &mut Context<Self>) -> AnyElement {
         let designator = self.input(FieldId::Designator).map(|input| {
             Field {
                 label: Some("Designator"),
                 selector: selector("Designator"),
                 unit: "",
-                status: self.designator_status(),
+                invalid: self.designator_is_invalid(),
                 disabled: self.read_only,
             }
             .parts(input, cx)
         });
-        section("General", cx).child(field_grid(
-            2,
+        let columns = if self.form.is_source() { 1 } else { 2 };
+        let general = section("General", cx).child(field_grid(
+            columns,
             self.compact(),
             designator.into_iter().collect(),
-        ))
+        ));
+        if !self.form.is_source() {
+            return general.into_any_element();
+        }
+        let dc_ac = section("DC & AC analysis", cx).child(self.labelled_fields(
+            3,
+            &self.form.source_fields(),
+            cx,
+        ));
+        h_flex()
+            .items_start()
+            .gap(rems(COLUMN_GAP))
+            .child(general.flex_none())
+            .child(dc_ac.flex_none())
+            .into_any_element()
     }
 
     pub(super) fn value_section(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -196,13 +213,8 @@ impl PropertiesView {
         }
         let theme = cx.theme();
         let (message, color, message_selector) = match self.form.control_status() {
-            FieldStatus::Valid(text) => (text, theme.muted_foreground, "switch-control-message"),
-            FieldStatus::Empty(text) => (
-                text.to_string(),
-                theme.muted_foreground,
-                "switch-control-message",
-            ),
-            FieldStatus::Invalid(text) => (text, theme.danger, "switch-control-error"),
+            Ok(text) => (text, theme.muted_foreground, "switch-control-message"),
+            Err(text) => (text, theme.danger, "switch-control-error"),
         };
         let message = div()
             .min_w_0()
@@ -256,8 +268,13 @@ impl PropertiesView {
             });
         let field = FieldParts {
             label: Some(label.into_any_element()),
-            input: div().min_w_0().child(menu).into_any_element(),
-            message: message.into_any_element(),
+            input: v_flex()
+                .min_w_0()
+                .items_start()
+                .gap_1()
+                .child(menu)
+                .child(message)
+                .into_any_element(),
         };
         Some(
             section
@@ -282,18 +299,6 @@ impl PropertiesView {
                 .child(hint)
                 .into_any_element(),
         )
-    }
-
-    pub(super) fn source_sections(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        if !self.form.is_source() {
-            return Vec::new();
-        }
-        vec![
-            section("DC & AC analysis", cx)
-                .child(self.labelled_fields(3, &self.form.source_fields(), cx))
-                .into_any_element(),
-            self.transient_section(cx),
-        ]
     }
 
     /// The chosen model with its library description and a Choose button;

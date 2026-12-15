@@ -206,29 +206,24 @@ fn focus_initial_field(view: &Entity<PropertiesView>, window: &mut Window, cx: &
     }
 }
 
-/// Input hint on the left; Cancel, Apply and OK (or Close when read-only) on
-/// the right.
+/// Cancel, Apply and OK on the right; in a read-only project a note on the
+/// left and Close.
 fn footer(view: &Entity<PropertiesView>, read_only: bool, cx: &App) -> AnyElement {
-    let hint = if read_only {
-        "This project is read-only."
-    } else {
-        "Values accept SI prefixes: f p n u m k M G T (m = milli, M = mega)."
-    };
+    let note = read_only.then(|| {
+        div()
+            .flex_1()
+            .min_w_0()
+            .text_xs()
+            .text_color(cx.theme().muted_foreground)
+            .debug_selector(|| "properties-hint".into())
+            .child("This project is read-only.")
+    });
     h_flex()
         .w_full()
-        .justify_between()
+        .justify_end()
         .items_center()
         .gap_4()
-        .child(
-            // Wraps in the narrow source dialog.
-            div()
-                .flex_1()
-                .min_w_0()
-                .text_xs()
-                .text_color(cx.theme().muted_foreground)
-                .debug_selector(|| "properties-hint".into())
-                .child(hint),
-        )
+        .children(note)
         .child(
             h_flex()
                 .flex_shrink_0()

@@ -62,7 +62,7 @@ impl SchematicEditor {
         let net = hit
             .filter(|_| selecting)
             .and_then(|h| self.net_highlight(h));
-        let wire_start = pointer.and_then(|p| self.wire_start_at(p.world, hit));
+        let wire_start = self.wire_start_at(hit);
         if object != self.hover.object
             || net != self.hover.net
             || wire_start != self.hover.wire_start

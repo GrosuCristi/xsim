@@ -3,7 +3,9 @@
 use crate::canvas::primitives::{Align, Text, polygon, polyline, text, text_width};
 use crate::canvas::scene::{Frame, Scene};
 use crate::model::geometry::Vec2;
-use crate::model::label_geometry::{TAG_HEIGHT, TAG_PADDING, TAG_POINT, TagSide, tag_side};
+use crate::model::label_geometry::{
+    LABEL_TEXT_SIZE, TAG_HEIGHT, TAG_PADDING, TAG_POINT, TagSide, tag_side,
+};
 use crate::model::selection::ObjectRef;
 use gpui_kit::{App, FontWeight, Hsla, Window};
 use xsim_project::NetLabel;
@@ -86,13 +88,13 @@ fn paint_label(
     let scale = frame.scale();
     let name = Text {
         content: &label.name,
-        size: (TAG_HEIGHT * scale * 0.62).clamp(8.0, 15.0),
+        size: frame.text_size(LABEL_TEXT_SIZE),
         color: scene.palette.label_text,
         weight: FontWeight::MEDIUM,
     };
     let size = TagSize {
         text: text_width(window, &name),
-        height: (TAG_HEIGHT * scale).max(name.size * 1.35),
+        height: TAG_HEIGHT * scale,
         point: TAG_POINT * scale,
         padding: TAG_PADDING * scale,
     };

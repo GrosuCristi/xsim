@@ -1,7 +1,6 @@
 //! The main window (Q22): title bar with the logo and menus, circuit tabs
 //! with the run controls at their right end (D20), the schematic editor with
-//! its diagnostics dock, the waveform viewer once a circuit has results, and
-//! the status bar.
+//! its diagnostics dock, and the waveform viewer once a circuit has results.
 //!
 //! The workspace owns the open [`Project`]. Each circuit has a
 //! [`CircuitTab`] with its own editor and viewer, so undo history, camera
@@ -16,7 +15,7 @@
 //! * [`recovery`] — crash-recovery snapshots and restore (Q41).
 //! * [`Workspace::ask`] — native questions, answered asynchronously (D25).
 //! * rendering: [`render`], [`title_bar`], [`tab_strip`], [`run_controls`],
-//!   [`main_area`], [`diagnostics_dock`], [`status_bar`].
+//!   [`main_area`], [`diagnostics_dock`].
 
 mod circuit_tab;
 mod circuits;
@@ -29,7 +28,6 @@ mod recovery;
 mod render;
 mod run;
 mod run_controls;
-mod status_bar;
 mod tab_strip;
 mod title_bar;
 

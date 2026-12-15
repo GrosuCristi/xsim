@@ -208,7 +208,7 @@ impl SchematicEditor {
         self.finish_wire(cx);
     }
 
-    /// Shows a short message in the status strip.
+    /// Shows a short message over the canvas until the next canvas click.
     pub(crate) fn notify_status(
         &mut self,
         message: impl Into<SharedString>,

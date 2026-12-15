@@ -2,6 +2,7 @@
 
 use super::fixtures::two_resistors;
 use super::harness::{open, primary, shift};
+use crate::model::hit_test::body_rect;
 use crate::{EditorEvent, ObjectRef};
 use gpui_kit::{Modifiers, MouseButton, TestAppContext};
 use xsim_project::Point;
@@ -33,6 +34,36 @@ fn clicking_selects_and_shift_click_toggles(cx: &mut TestAppContext) {
     assert_eq!(h.read(|e| e.selection()).len(), 3);
     h.keys("escape");
     assert!(h.read(|e| e.selection()).is_empty());
+    h.close();
+}
+
+#[gpui_kit::test]
+fn hover_and_selection_follow_the_rotated_symbol_rectangle(cx: &mut TestAppContext) {
+    let mut schematic = two_resistors();
+    schematic.wires.clear();
+    schematic.components.truncate(1);
+    let component = &mut schematic.components[0];
+    component.orientation.rotation = 1;
+    let rect = body_rect(component);
+    let mut h = open(cx, schematic);
+    let object = ObjectRef::Component(1);
+
+    // Check along the lead away from the pin target, and near the corner.
+    for (x, y) in [(0.9, 3.8), (rect.max.x - 0.15, rect.max.y - 0.15)] {
+        let inside = h.at_f(x, y);
+        h.hover(inside);
+        assert_eq!(h.read(|e| e.hover.object), Some(object));
+        h.click_px(inside, Modifiers::default());
+        assert_eq!(h.read(|e| e.selection()), vec![object]);
+    }
+
+    for (x, y) in [(rect.max.x + 0.15, 0.0), (0.0, rect.max.y + 0.15)] {
+        let outside = h.at_f(x, y);
+        h.hover(outside);
+        assert_eq!(h.read(|e| e.hover.object), None);
+        h.click_px(outside, Modifiers::default());
+        assert!(h.read(|e| e.selection()).is_empty());
+    }
     h.close();
 }
 

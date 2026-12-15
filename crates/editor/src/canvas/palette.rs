@@ -28,7 +28,8 @@ impl Palette {
     pub fn from_theme(theme: &Theme) -> Self {
         let accent = theme.blue;
         Self {
-            grid: theme.muted_foreground.opacity(0.5),
+            // Faint, so the dots stay behind the circuit in both themes.
+            grid: theme.muted_foreground.opacity(0.3),
             wire: theme.green,
             symbol: theme.foreground,
             pin_marker: theme.muted_foreground,

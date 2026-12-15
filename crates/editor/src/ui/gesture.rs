@@ -20,12 +20,6 @@ use xsim_project::{Connectivity, Point, Schematic, connectivity};
 const DRAG_THRESHOLD: f32 = 4.0;
 /// Hit tolerance in pixels.
 pub const HIT_TOLERANCE_PX: f32 = 7.0;
-/// Farthest a press may land from a pin, in grid units, to start a wire
-/// from it in the select tool (D20). Zoomed out, the pixel hit tolerance
-/// covers most of a small part, which must stay movable: a press on the pin
-/// beyond this radius acts on the part, as on its body. It is shorter than
-/// the ground symbol's lead (0.9), so its bars always move it.
-pub const PIN_WIRE_RADIUS: f32 = 0.8;
 
 /// What the left (or middle) button is doing.
 #[derive(Default)]
@@ -168,7 +162,7 @@ impl SchematicEditor {
             return;
         }
         let toggle = modifiers.shift || modifiers.secondary(cx);
-        if !toggle && let Some(pin) = self.wire_start_at(pointer.world, hit) {
+        if !toggle && let Some(pin) = self.wire_start_at(hit) {
             self.start_pin_wire(pin, cx);
             return;
         }
@@ -229,11 +223,9 @@ impl SchematicEditor {
         }
     }
 
-    /// The pin a plain left press at `world` (on `hit`) starts a wire from
-    /// in the select tool (D20): only in an editable schematic, while no
-    /// results are shown (a press on a pin then probes) and no wire is
-    /// being drawn, and only within [`PIN_WIRE_RADIUS`] of the pin.
-    pub(crate) fn wire_start_at(&self, world: Vec2, hit: Option<Hit>) -> Option<Point> {
+    /// The pin a plain left press on `hit` starts a wire from in the select
+    /// tool (D20), while editing without results or an active wire draft.
+    pub(crate) fn wire_start_at(&self, hit: Option<Hit>) -> Option<Point> {
         let Some(Hit::Pin { point, .. }) = hit else {
             return None;
         };
@@ -241,8 +233,7 @@ impl SchematicEditor {
         if !idle || self.read_only || self.probe.is_some() {
             return None;
         }
-        let radius = self.hit_tolerance().min(PIN_WIRE_RADIUS);
-        (world.distance(Vec2::from_grid(point)) <= radius).then_some(point)
+        Some(point)
     }
 
     /// The pin a plain left press at the mouse would start a wire from, for
@@ -253,7 +244,7 @@ impl SchematicEditor {
             return None;
         }
         let pointer = self.interaction.pointer?;
-        self.wire_start_at(pointer.world, self.hit_at(pointer.world))
+        self.wire_start_at(self.hit_at(pointer.world))
     }
 
     /// What a left press at the mouse would start on a selected wire, for

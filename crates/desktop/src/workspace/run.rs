@@ -4,8 +4,7 @@ use super::Workspace;
 use super::circuit_tab::{ActiveRun, OUTDATED};
 use crate::diagnostics::{Diagnostic, Severity, Source};
 use crate::ids::TabId;
-use crate::simulation::runner::{CompletedRun, RunFailure, RunOutcome, RunRequest, SimulationRun};
-use crate::simulation::summary::RunStatus;
+use crate::simulation::runner::{RunFailure, RunOutcome, RunRequest, SimulationRun};
 use crate::simulation::traces::{default_traces, is_empty, stored_result_is_current, with_traces};
 use gpui_kit::Context;
 use std::sync::Arc;
@@ -55,7 +54,6 @@ impl Workspace {
                     error.to_string(),
                 ));
                 self.reveal_errors(opened);
-                self.tabs[index].status = RunStatus::Failed;
                 cx.notify();
                 return;
             }
@@ -106,10 +104,6 @@ impl Workspace {
                 }
             }
         });
-        tab.status = RunStatus::Running {
-            progress: 0.0,
-            paused: false,
-        };
         tab.run = Some(ActiveRun {
             run,
             generation,
@@ -122,19 +116,14 @@ impl Workspace {
     }
 
     /// Refreshes the progress shown; `false` once the run is over.
-    fn tick_run(&mut self, id: TabId, cx: &mut Context<Self>) -> bool {
-        let Some(tab) = self.tab_index(id).map(|i| &mut self.tabs[i]) else {
-            return false;
-        };
-        let Some(active) = &tab.run else {
-            return false;
-        };
-        tab.status = RunStatus::Running {
-            progress: active.run.progress(),
-            paused: active.run.is_paused(),
-        };
-        cx.notify();
-        true
+    fn tick_run(&self, id: TabId, cx: &mut Context<Self>) -> bool {
+        let running = self
+            .tab_index(id)
+            .is_some_and(|i| self.tabs[i].is_running());
+        if running {
+            cx.notify();
+        }
+        running
     }
 
     /// Handles the outcome of run `generation` of tab `id`, unless the tab
@@ -159,7 +148,7 @@ impl Workspace {
         let progress = active.run.progress();
         let warnings = active.run.warnings();
         match outcome {
-            Ok(completed) => self.store_result(index, active, completed, cx),
+            Ok(result) => self.store_result(index, active, result, cx),
             Err(failure) => self.report_failure(index, &failure, progress, cx),
         }
         self.report_warnings(index, warnings);
@@ -173,11 +162,11 @@ impl Workspace {
         &mut self,
         index: usize,
         active: ActiveRun,
-        completed: CompletedRun,
+        result: SimulationResult,
         cx: &mut Context<Self>,
     ) {
         let doc = &mut self.doc.project.circuits[index];
-        let result = Arc::new(completed.result);
+        let result = Arc::new(result);
         if is_empty(&doc.plot) {
             doc.plot = with_traces(doc.plot.clone(), default_traces(&result, &doc.schematic));
         }
@@ -191,9 +180,6 @@ impl Workspace {
         });
         let setup = doc.plot.clone();
         let tab = &mut self.tabs[index];
-        tab.status = RunStatus::Finished {
-            elapsed: completed.elapsed,
-        };
         let fresh = active.revision == tab.revision;
         tab.result_revision = Some(active.revision);
         let probe = fresh.then(|| ProbeContext {
@@ -215,14 +201,12 @@ impl Workspace {
         progress: f64,
         cx: &mut Context<Self>,
     ) {
-        let tab = &mut self.tabs[index];
-        let (severity, status) = if failure.is_cancelled() {
-            (Severity::Warning, RunStatus::Cancelled { progress })
+        let severity = if failure.is_cancelled() {
+            Severity::Warning
         } else {
-            (Severity::Error, RunStatus::Failed)
+            Severity::Error
         };
-        tab.status = status;
-        let id = tab.id;
+        let id = self.tabs[index].id;
         let opened = self.diagnostics.push(Diagnostic::circuit(
             id,
             severity,
@@ -234,7 +218,7 @@ impl Workspace {
     }
 
     /// Lists the warnings a run raised (D15), whether or not it produced a
-    /// result. Warnings do not open the dock; the status bar counts them.
+    /// result. The schematic status bar counts them without opening the dock.
     pub(super) fn report_warnings(&mut self, index: usize, warnings: Vec<String>) {
         let id = self.tabs[index].id;
         for warning in warnings {

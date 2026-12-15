@@ -69,7 +69,7 @@ fn entry_details(entry: &CatalogEntry, cx: &App) -> AnyElement {
                 .child(
                     h_flex()
                         .gap_2()
-                        .child(div().text_lg().font_semibold().child(entry.name.clone()))
+                        .child(div().font_semibold().child(entry.name.clone()))
                         .child(
                             Tag::secondary()
                                 .small()

@@ -24,6 +24,7 @@ impl Render for Workspace {
         let root = v_flex()
             .size_full()
             .bg(cx.theme().background)
+            .text_sm()
             .text_color(cx.theme().foreground)
             .track_focus(&self.focus)
             .key_context(WORKSPACE_CONTEXT);
@@ -31,7 +32,6 @@ impl Render for Workspace {
             .child(self.render_title_bar(window, cx))
             .child(self.render_tab_strip(window, cx))
             .child(self.render_main_area(cx))
-            .child(self.render_status_bar(cx))
     }
 }
 

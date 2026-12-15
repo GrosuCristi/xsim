@@ -7,23 +7,12 @@ use crate::properties::spec::{FieldId, FieldSpec};
 use crate::properties::waveform::{self, WaveKind};
 use xsim_project::netlist::is_valid_part_name;
 
-/// Validation state of one field.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum FieldStatus {
-    /// Accepted; carries the value in engineering notation, e.g. `"4.7 kΩ"`.
-    Valid(String),
-    /// Left empty on purpose; carries what that means, e.g. `"Unlimited"`.
-    Empty(&'static str),
-    /// Rejected, with the message shown under the field.
-    Invalid(String),
-}
-
-/// A field and the reason it is rejected.
+/// A field and the reason it is rejected. The dialog only marks the field
+/// (D28); the reason names the broken rule.
 pub(crate) type FieldError = (FieldId, String);
 
-/// Short enough for one line under a narrow source field (D20), as typing
-/// passes through it (`-`, `1e`); the dialog's footer explains the SI
-/// prefixes.
+/// Why text that is no value is rejected; typing passes through it (`-`,
+/// `1e`).
 pub(super) const NOT_A_NUMBER: &str = "Not a number";
 
 /// Why a designator with another character is rejected. Only ASCII letters
@@ -46,7 +35,8 @@ impl PartForm {
         }
     }
 
-    pub(super) fn field_error(&self, spec: &FieldSpec) -> Option<String> {
+    /// Why a numeric field is rejected, or `None` when it is accepted.
+    pub(crate) fn field_error(&self, spec: &FieldSpec) -> Option<String> {
         if let Err(message) = self.check(spec) {
             return Some(message);
         }
@@ -97,40 +87,29 @@ impl PartForm {
         pwl::order_errors(&points)
     }
 
-    /// Validation state of a numeric field.
-    pub(crate) fn status(&self, spec: &FieldSpec) -> FieldStatus {
-        if let Some(message) = self.field_error(spec) {
-            return FieldStatus::Invalid(message);
-        }
-        match self.check(spec) {
-            Ok(Some(value)) => FieldStatus::Valid(spec.unit.format(value)),
-            _ => FieldStatus::Empty(spec.empty.unwrap_or_default()),
-        }
-    }
-
-    /// Validation state of the designator field.
-    pub(crate) fn designator_status(&self) -> FieldStatus {
+    /// Why the designator is rejected, or `None` when it is accepted.
+    pub(crate) fn designator_error(&self) -> Option<String> {
         let name = self.text(FieldId::Designator).trim();
         let prefix = self.kind.prefix();
         if name.is_empty() {
-            FieldStatus::Invalid(format!("Enter a designator, e.g. {prefix}1"))
+            Some(format!("Enter a designator, e.g. {prefix}1"))
         } else if name.chars().any(char::is_whitespace) {
-            FieldStatus::Invalid("Spaces are not allowed".into())
+            Some("Spaces are not allowed".into())
         } else if !is_valid_part_name(name) {
             // The netlist's rule (INT-4): any other character could break
             // a probe expression such as `I(R1)`.
-            FieldStatus::Invalid(DESIGNATOR_CHARS.into())
+            Some(DESIGNATOR_CHARS.into())
         } else if self.taken.contains(name) {
-            FieldStatus::Invalid(format!("{name} is already used by another part"))
+            Some(format!("{name} is already used by another part"))
         } else {
-            FieldStatus::Valid(String::new())
+            None
         }
     }
 
     /// Every rejected field, designator first.
     pub(crate) fn errors(&self) -> Vec<FieldError> {
         let mut errors = Vec::new();
-        if let FieldStatus::Invalid(message) = self.designator_status() {
+        if let Some(message) = self.designator_error() {
             errors.push((FieldId::Designator, message));
         }
         for spec in self.numeric_fields() {

@@ -2,7 +2,7 @@
 //! out-of-date hint, the progress with Pause/Resume and Stop while the
 //! active circuit runs, Run, and the analysis settings. The analysis that
 //! Run executes is chosen in the analysis settings; Run names it after its
-//! own label (D23), and so does the status bar.
+//! own label (D23).
 
 use super::Workspace;
 use super::tab_strip::TabReveal;

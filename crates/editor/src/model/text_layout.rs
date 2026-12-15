@@ -9,6 +9,9 @@
 use crate::model::geometry::Vec2;
 use xsim_project::{Component, Point};
 
+/// Font size of the designator, in grid units.
+pub const TEXT_SIZE: f32 = 1.2;
+
 /// Gap between the body and its text, in grid units.
 const GAP: f32 = 0.9;
 

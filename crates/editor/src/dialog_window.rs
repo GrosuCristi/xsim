@@ -813,7 +813,7 @@ impl Element for RemScope {
 /// to the footer. The same in the dialog's window and in the probe, which
 /// must measure what the window shows.
 fn content_part(children: Vec<AnyElement>) -> Div {
-    v_flex().w_full().p(PADDING).children(children)
+    v_flex().w_full().p(PADDING).text_sm().children(children)
 }
 
 /// The footer of a dialog with the padding beside and below it.
@@ -823,6 +823,7 @@ fn footer_part(footer: AnyElement) -> Div {
         .w_full()
         .px(PADDING)
         .pb(PADDING)
+        .text_sm()
         .child(footer)
 }
 

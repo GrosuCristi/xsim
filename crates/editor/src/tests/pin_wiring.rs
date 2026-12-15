@@ -62,7 +62,6 @@ fn clicking_a_pin_starts_a_wire_that_finishes_on_another_pin(cx: &mut TestAppCon
         None,
         "no hover highlight while drawing"
     );
-    assert!(h.read(|e| e.hint()).contains("Click to add a corner"));
     h.click(12, 8);
     let after = h.schematic();
     assert_eq!(after.wires.len(), 1, "clicking the second pin finishes");

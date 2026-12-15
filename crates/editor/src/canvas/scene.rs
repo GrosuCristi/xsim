@@ -96,8 +96,68 @@ impl Frame {
         (self.scale() * 0.4).clamp(2.6, 6.0)
     }
 
+    /// Font size in pixels of text `units` grid units tall. Text belongs to
+    /// the drawing, so it grows and shrinks with the zoom like the symbols
+    /// (D27).
+    pub fn text_size(&self, units: f32) -> f32 {
+        font_size_step(units * self.scale())
+    }
+
     /// Whether text is large enough to be worth drawing.
     pub fn shows_text(&self) -> bool {
         self.scale() >= 3.5
+    }
+}
+
+/// Ratio between neighbouring font sizes on the canvas.
+const FONT_SIZE_RATIO: f32 = 1.02;
+
+/// `size` rounded to the nearest power of [`FONT_SIZE_RATIO`], at most 1 %
+/// away. GPUI keeps the glyphs of every font size it has ever drawn, so a
+/// smooth zoom must pass through a limited set of sizes.
+fn font_size_step(size: f32) -> f32 {
+    let step = (size.ln() / FONT_SIZE_RATIO.ln()).round();
+    FONT_SIZE_RATIO.powf(step)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Frame;
+    use crate::camera::{Camera, MAX_ZOOM, MIN_ZOOM, Viewport};
+    use crate::model::geometry::Vec2;
+    use std::collections::BTreeSet;
+
+    fn frame(zoom: f32, ui_scale: f32) -> Frame {
+        Frame {
+            camera: Camera {
+                center: Vec2::default(),
+                zoom,
+            },
+            viewport: Viewport {
+                origin: Vec2::default(),
+                size: Vec2::new(800.0, 600.0),
+                ui_scale,
+            },
+        }
+    }
+
+    /// D27: text keeps its size relative to the parts at every zoom, and a
+    /// smooth zoom uses a limited number of font sizes.
+    #[test]
+    fn text_scales_with_the_zoom() {
+        const UNITS: f32 = 1.2;
+        const FRAMES: usize = 5000;
+        for ui_scale in [0.75, 1.0, 2.0] {
+            let mut sizes = BTreeSet::new();
+            for i in 0..=FRAMES {
+                let t = i as f32 / FRAMES as f32;
+                let frame = frame(MIN_ZOOM + (MAX_ZOOM - MIN_ZOOM) * t, ui_scale);
+                let size = frame.text_size(UNITS);
+                let relative = size / (UNITS * frame.scale());
+                assert!((relative - 1.0).abs() < 0.011, "{relative} at {frame:?}");
+                sizes.insert(size.to_bits());
+            }
+            assert!(sizes.len() < 200, "{} font sizes", sizes.len());
+        }
     }
 }

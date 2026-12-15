@@ -9,7 +9,7 @@
 mod build;
 mod validation;
 
-pub(crate) use validation::{FieldError, FieldStatus};
+pub(crate) use validation::FieldError;
 
 use super::pwl::PwlRows;
 use super::spec::{self, FieldId, FieldSpec, Unit};
@@ -360,23 +360,21 @@ impl PartForm {
     /// shown but does not block applying, as a file with a dangling control
     /// opens too: the netlist reports it, naming the switch and the
     /// control, when the circuit runs.
-    pub(crate) fn control_status(&self) -> FieldStatus {
+    pub(crate) fn control_status(&self) -> Result<String, String> {
         // The netlist matches the designator exactly, so this does too.
         let control = self.control.as_str();
         if self.sources.iter().any(|source| source == control) {
-            FieldStatus::Valid(format!("Senses I({control}), the current into its + pin"))
+            Ok(format!("Senses I({control}), the current into its + pin"))
         } else if self.sources.is_empty() {
-            FieldStatus::Invalid(
+            Err(
                 "The schematic has no voltage source. Add one in series with the current \
                  that switches this part (a 0 V source works), then choose it here."
                     .into(),
             )
         } else if control.trim().is_empty() {
-            FieldStatus::Invalid(
-                "Choose the voltage source whose current switches this part".into(),
-            )
+            Err("Choose the voltage source whose current switches this part".into())
         } else {
-            FieldStatus::Invalid(format!(
+            Err(format!(
                 "{control} is not a voltage source in this schematic. Choose one."
             ))
         }

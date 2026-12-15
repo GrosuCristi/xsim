@@ -8,7 +8,6 @@
 use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 use xsim_spice_engine::{Analysis, Circuit, SimControl, SimError, SimOptions, SimulationResult};
 
 /// Everything the worker thread needs.
@@ -17,14 +16,6 @@ pub struct RunRequest {
     pub circuit: Circuit,
     pub analysis: Analysis,
     pub options: SimOptions,
-}
-
-/// A successful run.
-#[derive(Debug, Clone)]
-pub struct CompletedRun {
-    pub result: SimulationResult,
-    /// Wall-clock time from start to finish, pauses included.
-    pub elapsed: Duration,
 }
 
 /// Why a run produced no result.
@@ -66,7 +57,7 @@ impl fmt::Display for RunFailure {
 }
 
 /// What a finished run delivers.
-pub type RunOutcome = Result<CompletedRun, RunFailure>;
+pub type RunOutcome = Result<SimulationResult, RunFailure>;
 
 /// A simulation in progress. Dropping it cancels the run.
 #[derive(Debug)]
@@ -150,7 +141,6 @@ impl Drop for SimulationRun {
 /// Runs the engine, converting a panic into [`RunFailure::Crashed`] so a
 /// bug in the simulator never takes the application down.
 fn execute(request: &RunRequest, control: &SimControl) -> RunOutcome {
-    let started = Instant::now();
     let run = catch_unwind(AssertUnwindSafe(|| {
         xsim_spice_engine::simulate(
             &request.circuit,
@@ -160,10 +150,7 @@ fn execute(request: &RunRequest, control: &SimControl) -> RunOutcome {
         )
     }));
     match run {
-        Ok(Ok(result)) => Ok(CompletedRun {
-            result,
-            elapsed: started.elapsed(),
-        }),
+        Ok(Ok(result)) => Ok(result),
         Ok(Err(error)) => Err(RunFailure::Simulation(error)),
         Err(panic) => Err(RunFailure::Crashed(panic_message(panic.as_ref()))),
     }
@@ -180,6 +167,7 @@ fn panic_message(panic: &(dyn std::any::Any + Send)) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
     use xsim_spice_engine::{Device, Element, GROUND, InitialState, Source, Transient};
 
     fn rc_circuit() -> Circuit {
@@ -217,8 +205,8 @@ mod tests {
     #[test]
     fn a_run_delivers_its_result() {
         let run = SimulationRun::start(transient(5e-3, 1e-5));
-        let completed = run.wait().expect("the RC transient succeeds");
-        let out = completed.result.signal("V(out)").expect("V(out) recorded");
+        let result = run.wait().expect("the RC transient succeeds");
+        let out = result.signal("V(out)").expect("V(out) recorded");
         let last = *out.real().expect("real samples").last().expect("samples");
         assert!(
             (last - (1.0 - (-5.0f64).exp())).abs() < 1e-3,

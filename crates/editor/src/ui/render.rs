@@ -126,6 +126,24 @@ impl SchematicEditor {
             .when(empty, |area| area.child(empty_state(cx)))
             .children(card)
             .children(field)
+            .when_some(self.notice.clone(), |area, notice| {
+                let theme = cx.theme();
+                area.child(
+                    div()
+                        .absolute()
+                        .left_3()
+                        .bottom_3()
+                        .px_2()
+                        .py_1()
+                        .rounded(theme.radius)
+                        .border_1()
+                        .border_color(theme.border)
+                        .bg(theme.popover)
+                        .text_xs()
+                        .text_color(theme.popover_foreground)
+                        .child(notice),
+                )
+            })
     }
 
     fn label_field(&self, cx: &App) -> Option<AnyElement> {
@@ -160,13 +178,13 @@ fn empty_state(cx: &App) -> impl IntoElement + use<> {
         .gap_1()
         .child(
             div()
-                .text_base()
+                .text_sm()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme.foreground)
                 .child("Start your circuit"),
         )
         .child(
-            div().text_sm().text_color(theme.muted_foreground).child(
+            div().text_xs().text_color(theme.muted_foreground).child(
                 "Pick a part in the toolbar, or open the Library (P), then click to place it",
             ),
         )

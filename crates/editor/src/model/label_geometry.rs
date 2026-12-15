@@ -5,6 +5,8 @@ use xsim_project::{NetLabel, Point, Schematic};
 
 /// Height of a label tag in grid units.
 pub const TAG_HEIGHT: f32 = 2.2;
+/// Font size of the label's name, in grid units.
+pub const LABEL_TEXT_SIZE: f32 = TAG_HEIGHT * 0.62;
 /// Approximate advance of one label character in grid units, for hit testing.
 const CHAR_WIDTH: f32 = 1.0;
 /// Space between the tag's point and its text, in grid units.

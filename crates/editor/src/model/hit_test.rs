@@ -1,12 +1,17 @@
 //! Finding the object under the mouse and inside a selection box.
 //!
-//! Priority under the mouse: pin, then label, then wire, then part body.
-//! Part bodies are shrunk so their pins stay reachable.
+//! Priority under the mouse: pin, label, part body, then nearby wire.
+//! Component selection and its highlight share the same artwork bounds.
 
 use crate::model::geometry::{Rect, Vec2, distance_to_segment};
 use crate::model::label_geometry::label_hit_rect;
 use crate::model::selection::ObjectRef;
+use crate::symbol_art::shapes::{oriented, symbol_extent};
 use xsim_project::{Component, Id, Point, Schematic};
+
+/// Limit the pin target in world units so even at low zoom, the ground
+/// symbol's first bar (0.9 grid units from its pin) acts as a body hit.
+const PIN_RADIUS: f32 = 0.8;
 
 /// What lies under a world position.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,25 +42,20 @@ impl Hit {
     }
 }
 
-/// Clickable body of a part: its bounds pulled away from the pins, but at
-/// least `MIN_HALF` thick.
+/// The part's visual bounds, padded to include the pin targets and stroke.
 pub fn body_rect(component: &Component) -> Rect {
-    const INSET: f32 = 1.0;
-    const MIN_HALF: f32 = 1.2;
-    let (a, b) = component.bounds();
-    let r = Rect::from_corners(Vec2::from_grid(a), Vec2::from_grid(b)).inflate(-INSET, -INSET);
-    let c = r.center();
-    let half_w = (r.width() * 0.5).max(MIN_HALF);
-    let half_h = (r.height() * 0.5).max(MIN_HALF);
-    Rect::from_corners(c - Vec2::new(half_w, half_h), c + Vec2::new(half_w, half_h))
+    let local = symbol_extent(component.part.kind());
+    let origin = Vec2::from_grid(component.position);
+    let map = |p| origin + oriented(component.orientation, p);
+    Rect::from_corners(map(local.min), map(local.max)).inflate(PIN_RADIUS, PIN_RADIUS)
 }
 
 /// The topmost object within `tolerance` grid units of `p`.
 pub fn hit_test(schematic: &Schematic, p: Vec2, tolerance: f32) -> Option<Hit> {
-    hit_pin(schematic, p, tolerance)
+    hit_pin(schematic, p, tolerance.min(PIN_RADIUS))
         .or_else(|| hit_label(schematic, p))
-        .or_else(|| hit_wire(schematic, p, tolerance))
         .or_else(|| hit_body(schematic, p))
+        .or_else(|| hit_wire(schematic, p, tolerance))
 }
 
 fn hit_pin(schematic: &Schematic, p: Vec2, tolerance: f32) -> Option<Hit> {
@@ -141,10 +141,7 @@ pub fn objects_in_box(schematic: &Schematic, rect: Rect, mode: BoxMode) -> Vec<O
         BoxMode::Enclosed => rect.contains_rect(area),
         BoxMode::Touching => rect.intersects(area),
     };
-    let components = schematic.components.iter().filter(|c| {
-        let (a, b) = c.bounds();
-        picks(Rect::from_corners(Vec2::from_grid(a), Vec2::from_grid(b)))
-    });
+    let components = schematic.components.iter().filter(|c| picks(body_rect(c)));
     let wires = schematic.wires.iter().filter(|w| match mode {
         BoxMode::Enclosed => w.points.iter().all(|&q| rect.contains(Vec2::from_grid(q))),
         BoxMode::Touching => w

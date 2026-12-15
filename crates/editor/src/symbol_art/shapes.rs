@@ -11,6 +11,7 @@
 
 use crate::model::geometry::{Rect, Vec2};
 use std::f32::consts::PI;
+use std::sync::LazyLock;
 use xsim_project::{Orientation, PartKind};
 
 /// One drawing primitive.
@@ -44,6 +45,18 @@ pub fn shapes(kind: PartKind) -> Vec<Shape> {
         .into_iter()
         .map(|shape| shape.scaled(ART_SCALE))
         .collect()
+}
+
+/// Local artwork bounds, cached for pointer hit testing and canvas highlights.
+pub fn symbol_extent(kind: PartKind) -> Rect {
+    static EXTENTS: LazyLock<[Rect; PartKind::ALL.len()]> = LazyLock::new(|| {
+        let mut extents = [Rect::default(); PartKind::ALL.len()];
+        for kind in PartKind::ALL {
+            extents[kind as usize] = extent(&shapes(kind)).expect("every symbol has artwork");
+        }
+        extents
+    });
+    EXTENTS[kind as usize]
 }
 
 impl Shape {
@@ -90,20 +103,22 @@ fn designed(kind: PartKind) -> Vec<Shape> {
 /// marked inside the triangle (`−` beside `−`, `+` beside `+`); the supply
 /// leads V+ (top) and V− (bottom) run vertically onto the slanted sides.
 /// Design coordinates: `+ (−2, 1)`, `− (−2, −1)`, `OUT (2, 0)`,
-/// `V+ (0, −2)`, `V− (0, 2)`; the sides cross x = 0 at y = ∓0.75.
+/// `V+ (0, −2)`, `V− (0, 2)`.
 fn opamp() -> Vec<Shape> {
+    let (left, tip, half_height) = (-1.65, 1.65, 1.7);
+    let supply_y = half_height * tip / (tip - left);
     vec![
         Shape::Line(vec![
-            v(-1.5, -1.5),
-            v(1.5, 0.0),
-            v(-1.5, 1.5),
-            v(-1.5, -1.5),
+            v(left, -half_height),
+            v(tip, 0.0),
+            v(left, half_height),
+            v(left, -half_height),
         ]),
-        Shape::Line(vec![v(-2.0, 1.0), v(-1.5, 1.0)]),
-        Shape::Line(vec![v(-2.0, -1.0), v(-1.5, -1.0)]),
-        Shape::Line(vec![v(2.0, 0.0), v(1.5, 0.0)]),
-        Shape::Line(vec![v(0.0, -2.0), v(0.0, -0.75)]),
-        Shape::Line(vec![v(0.0, 2.0), v(0.0, 0.75)]),
+        Shape::Line(vec![v(-2.0, 1.0), v(left, 1.0)]),
+        Shape::Line(vec![v(-2.0, -1.0), v(left, -1.0)]),
+        Shape::Line(vec![v(2.0, 0.0), v(tip, 0.0)]),
+        Shape::Line(vec![v(0.0, -2.0), v(0.0, -supply_y)]),
+        Shape::Line(vec![v(0.0, 2.0), v(0.0, supply_y)]),
         Shape::Sign {
             at: v(-1.1, 1.0),
             plus: true,
@@ -157,11 +172,11 @@ fn dashed(from: Vec2, to: Vec2) -> Vec<Shape> {
 /// control box sits between the C+ and C− leads, marked `+` and `−` beside
 /// them, and drives the blade through a dashed link.
 fn voltage_switch() -> Vec<Shape> {
-    let hinge = v(2.0, 0.9);
-    let tip = v(1.25, -0.85);
-    let (left, right, top, bottom) = (-1.3, -0.3, -1.6, 1.6);
+    let hinge = v(2.0, 1.15);
+    let tip = v(1.25, -1.0);
+    let (left, right, top, bottom) = (-1.5, -0.3, -1.6, 1.6);
     let mut shapes = vec![
-        Shape::Line(vec![v(2.0, -2.0), v(2.0, -0.9)]),
+        Shape::Line(vec![v(2.0, -2.0), v(2.0, -1.15)]),
         Shape::Line(vec![v(2.0, 2.0), hinge, tip]),
         Shape::Line(vec![v(-2.0, -1.0), v(left, -1.0)]),
         Shape::Line(vec![v(-2.0, 1.0), v(left, 1.0)]),
@@ -173,11 +188,11 @@ fn voltage_switch() -> Vec<Shape> {
             v(left, top),
         ]),
         Shape::Sign {
-            at: v(-0.8, -1.0),
+            at: v(-0.9, -1.0),
             plus: true,
         },
         Shape::Sign {
-            at: v(-0.8, 1.0),
+            at: v(-0.9, 1.0),
             plus: false,
         },
     ];
@@ -190,13 +205,13 @@ fn voltage_switch() -> Vec<Shape> {
 /// driven by a current; the part's text names the source that current
 /// flows through.
 fn current_switch() -> Vec<Shape> {
-    let hinge = v(-0.9, 0.0);
-    let tip = v(0.75, -0.7);
+    let hinge = v(-1.2, 0.0);
+    let tip = v(0.95, -0.7);
     let arrow_y = 0.75;
     let (tail, head) = (v(-0.5, arrow_y), v(0.55, arrow_y));
     let mut shapes = vec![
         Shape::Line(vec![v(-2.0, 0.0), hinge, tip]),
-        Shape::Line(vec![v(2.0, 0.0), v(0.9, 0.0)]),
+        Shape::Line(vec![v(2.0, 0.0), v(1.2, 0.0)]),
         Shape::Line(vec![tail, head - v(0.3, 0.0)]),
         arrow(tail, head, 1.0, true),
     ];
@@ -208,34 +223,36 @@ fn current_switch() -> Vec<Shape> {
 fn resistor() -> Vec<Shape> {
     vec![Shape::Line(vec![
         v(-2.0, 0.0),
-        v(-1.2, 0.0),
-        v(-1.0, -0.4),
-        v(-0.6, 0.4),
-        v(-0.2, -0.4),
-        v(0.2, 0.4),
-        v(0.6, -0.4),
-        v(1.0, 0.4),
-        v(1.2, 0.0),
+        v(-1.5, 0.0),
+        v(-1.25, -0.4),
+        v(-0.75, 0.4),
+        v(-0.25, -0.4),
+        v(0.25, 0.4),
+        v(0.75, -0.4),
+        v(1.25, 0.4),
+        v(1.5, 0.0),
         v(2.0, 0.0),
     ])]
 }
 
 fn capacitor() -> Vec<Shape> {
+    const HALF_GAP: f32 = 0.45;
     vec![
-        Shape::Line(vec![v(-2.0, 0.0), v(-0.25, 0.0)]),
-        Shape::Line(vec![v(-0.25, -0.75), v(-0.25, 0.75)]),
-        Shape::Line(vec![v(0.25, -0.75), v(0.25, 0.75)]),
-        Shape::Line(vec![v(0.25, 0.0), v(2.0, 0.0)]),
+        Shape::Line(vec![v(-2.0, 0.0), v(-HALF_GAP, 0.0)]),
+        Shape::Line(vec![v(-HALF_GAP, -0.75), v(-HALF_GAP, 0.75)]),
+        Shape::Line(vec![v(HALF_GAP, -0.75), v(HALF_GAP, 0.75)]),
+        Shape::Line(vec![v(HALF_GAP, 0.0), v(2.0, 0.0)]),
     ]
 }
 
 fn inductor() -> Vec<Shape> {
     const BUMPS: usize = 4;
-    const RADIUS: f32 = 0.3;
+    const RADIUS: f32 = 0.38;
     const STEPS: usize = 16;
-    let mut points = vec![v(-2.0, 0.0), v(-1.2, 0.0)];
+    let left = -(BUMPS as f32 * RADIUS);
+    let mut points = vec![v(-2.0, 0.0), v(left, 0.0)];
     for bump in 0..BUMPS {
-        let cx = -1.2 + RADIUS + 2.0 * RADIUS * bump as f32;
+        let cx = left + RADIUS + 2.0 * RADIUS * bump as f32;
         for step in 1..=STEPS {
             let angle = PI * (1.0 - step as f32 / STEPS as f32);
             points.push(v(cx + RADIUS * angle.cos(), -RADIUS * angle.sin()));
@@ -246,12 +263,13 @@ fn inductor() -> Vec<Shape> {
 }
 
 fn source_body() -> Vec<Shape> {
+    const RADIUS: f32 = 1.12;
     vec![
-        Shape::Line(vec![v(-2.0, 0.0), v(-0.9, 0.0)]),
-        Shape::Line(vec![v(0.9, 0.0), v(2.0, 0.0)]),
+        Shape::Line(vec![v(-2.0, 0.0), v(-RADIUS, 0.0)]),
+        Shape::Line(vec![v(RADIUS, 0.0), v(2.0, 0.0)]),
         Shape::Circle {
             center: v(0.0, 0.0),
-            radius: 0.9,
+            radius: RADIUS,
         },
     ]
 }
@@ -278,11 +296,12 @@ fn current_source() -> Vec<Shape> {
 }
 
 fn diode() -> Vec<Shape> {
+    let (anode, cathode) = (-0.75, 0.7);
     vec![
-        Shape::Line(vec![v(-2.0, 0.0), v(-0.5, 0.0)]),
-        Shape::Fill(vec![v(-0.5, -0.55), v(0.45, 0.0), v(-0.5, 0.55)]),
-        Shape::Line(vec![v(0.45, -0.55), v(0.45, 0.55)]),
-        Shape::Line(vec![v(0.45, 0.0), v(2.0, 0.0)]),
+        Shape::Line(vec![v(-2.0, 0.0), v(anode, 0.0)]),
+        Shape::Fill(vec![v(anode, -0.55), v(cathode, 0.0), v(anode, 0.55)]),
+        Shape::Line(vec![v(cathode, -0.55), v(cathode, 0.55)]),
+        Shape::Line(vec![v(cathode, 0.0), v(2.0, 0.0)]),
     ]
 }
 
@@ -301,16 +320,17 @@ fn arrow(from: Vec2, to: Vec2, t: f32, forward: bool) -> Shape {
 }
 
 fn bjt(npn: bool) -> Vec<Shape> {
-    let emitter_start = v(0.3, 0.35);
-    let emitter_bend = v(2.0, 1.2);
+    let base = 0.15;
+    let emitter_start = v(base, 0.35);
+    let emitter_bend = v(2.0, 1.4);
     vec![
         Shape::Circle {
-            center: v(1.0, 0.0),
-            radius: 1.45,
+            center: v(0.9, 0.0),
+            radius: 1.55,
         },
-        Shape::Line(vec![v(-2.0, 0.0), v(0.3, 0.0)]),
-        Shape::Line(vec![v(0.3, -0.8), v(0.3, 0.8)]),
-        Shape::Line(vec![v(0.3, -0.35), v(2.0, -1.2), v(2.0, -2.0)]),
+        Shape::Line(vec![v(-2.0, 0.0), v(base, 0.0)]),
+        Shape::Line(vec![v(base, -0.8), v(base, 0.8)]),
+        Shape::Line(vec![v(base, -0.35), v(2.0, -1.4), v(2.0, -2.0)]),
         Shape::Line(vec![emitter_start, emitter_bend, v(2.0, 2.0)]),
         if npn {
             arrow(emitter_start, emitter_bend, 0.85, true)
@@ -322,16 +342,17 @@ fn bjt(npn: bool) -> Vec<Shape> {
 
 fn jfet(n_channel: bool) -> Vec<Shape> {
     let gate_start = v(-2.0, 0.0);
-    let gate_end = v(0.4, 0.0);
+    let channel = 0.25;
+    let gate_end = v(channel, 0.0);
     vec![
         Shape::Circle {
-            center: v(1.0, 0.0),
-            radius: 1.45,
+            center: v(0.9, 0.0),
+            radius: 1.55,
         },
         Shape::Line(vec![gate_start, gate_end]),
-        Shape::Line(vec![v(0.4, -0.9), v(0.4, 0.9)]),
-        Shape::Line(vec![v(0.4, -0.6), v(2.0, -0.6), v(2.0, -2.0)]),
-        Shape::Line(vec![v(0.4, 0.6), v(2.0, 0.6), v(2.0, 2.0)]),
+        Shape::Line(vec![v(channel, -1.05), v(channel, 1.05)]),
+        Shape::Line(vec![v(channel, -0.85), v(2.0, -0.85), v(2.0, -2.0)]),
+        Shape::Line(vec![v(channel, 0.85), v(2.0, 0.85), v(2.0, 2.0)]),
         if n_channel {
             arrow(gate_start, gate_end, 0.92, true)
         } else {
@@ -373,7 +394,10 @@ pub fn extent(shapes: &[Shape]) -> Option<Rect> {
             *center - Vec2::new(*radius, *radius),
             *center + Vec2::new(*radius, *radius),
         ],
-        Shape::Sign { at, .. } => vec![*at],
+        Shape::Sign { at, .. } => {
+            let arm = Vec2::new(SIGN_ARM, SIGN_ARM);
+            vec![*at - arm, *at + arm]
+        }
     });
     Rect::enclosing(points)
 }
@@ -405,10 +429,9 @@ mod tests {
     }
 
     /// D17: each switch pin has exactly one lead, which starts on the pin
-    /// and runs into the body; the artwork stays inside the body box that
-    /// halos, hit tests and text placement use; the voltage switch marks
-    /// C+ with `+` and C− with `−`, and the current switch carries its
-    /// current arrow.
+    /// and runs into the body. The artwork fits the layout bounds. The
+    /// voltage switch marks C+ with `+` and C− with `−`, and the current
+    /// switch carries its current arrow.
     #[test]
     fn switch_symbols_fit_their_body_and_mark_their_control() {
         for kind in [PartKind::VoltageSwitch, PartKind::CurrentSwitch] {

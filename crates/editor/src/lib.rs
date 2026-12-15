@@ -156,6 +156,8 @@ pub enum EditorEvent {
     Probe(ProbeRequest),
 }
 
+type StatusBarStart = Box<dyn Fn(&App) -> Option<AnyElement>>;
+
 /// Edits one schematic.
 pub struct SchematicEditor {
     schematic: Arc<Schematic>,
@@ -176,7 +178,8 @@ pub struct SchematicEditor {
     /// Fit the drawing on the next frame (first show of an unset view).
     fit_pending: bool,
     properties_opener: Option<PropertiesOpener>,
-    /// A transient message shown in the status strip.
+    status_bar_start: Option<StatusBarStart>,
+    /// A transient message shown over the canvas.
     notice: Option<SharedString>,
 }
 
@@ -216,6 +219,7 @@ impl SchematicEditor {
             label_editor: None,
             viewport: ViewportCell::default(),
             properties_opener: None,
+            status_bar_start: None,
             notice: None,
         }
     }
@@ -228,6 +232,15 @@ impl SchematicEditor {
     /// Current camera, for saving in the project (Q39).
     pub fn view(&self) -> SchematicView {
         self.view
+    }
+
+    /// Sets the control on the left of the schematic status bar.
+    pub fn with_status_bar_start(
+        mut self,
+        render: impl Fn(&App) -> Option<AnyElement> + 'static,
+    ) -> Self {
+        self.status_bar_start = Some(Box::new(render));
+        self
     }
 
     /// The active tool.

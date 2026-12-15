@@ -2,8 +2,9 @@
 
 use crate::canvas::primitives::{Align, Text, circle, rect, text};
 use crate::canvas::scene::{Frame, Scene};
-use crate::model::geometry::{Rect, Vec2};
-use crate::model::text_layout::{TextSide, place_text};
+use crate::model::geometry::Vec2;
+use crate::model::hit_test::body_rect;
+use crate::model::text_layout::{TEXT_SIZE, TextSide, place_text};
 use crate::symbol_art::shapes::oriented;
 use crate::symbol_art::{SymbolPlacement, paint_symbol};
 use gpui_kit::{App, FontWeight, Hsla, Window};
@@ -35,8 +36,7 @@ pub fn paint_part_halos(window: &mut Window, frame: &Frame, scene: &Scene) {
         if !selected && !hovered {
             continue;
         }
-        let (a, b) = c.bounds();
-        let r = Rect::from_corners(Vec2::from_grid(a), Vec2::from_grid(b)).inflate(0.7, 0.7);
+        let r = body_rect(c);
         let (min, max) = (frame.screen(r.min), frame.screen(r.max));
         let (fill, border) = if selected {
             (scene.palette.selection_halo, Some(scene.palette.selection))
@@ -101,7 +101,7 @@ fn paint_part_text(window: &mut Window, cx: &mut App, frame: &Frame, c: &Compone
     if c.part.kind() == PartKind::Ground {
         return;
     }
-    let size = (frame.scale() * 1.2).clamp(9.0, 15.0);
+    let size = frame.text_size(TEXT_SIZE);
     let summary = c.part.summary();
     let mut lines = vec![Text {
         content: &c.name,
@@ -112,7 +112,7 @@ fn paint_part_text(window: &mut Window, cx: &mut App, frame: &Frame, c: &Compone
     if !summary.is_empty() {
         lines.push(Text {
             content: &summary,
-            size: size * 0.92,
+            size: frame.text_size(TEXT_SIZE * 0.92),
             color: scene.palette.value,
             weight: FontWeight::NORMAL,
         });

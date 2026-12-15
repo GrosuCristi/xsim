@@ -5,7 +5,6 @@ use super::Workspace;
 use crate::actions::*;
 use crate::diagnostics::{Severity, Source};
 use crate::prompts::UnsavedChoice;
-use crate::simulation::summary::RunStatus;
 use crate::test_support::{
     OPAMP_AT, TestEnv, click, close, dialog, double_click, has_dialog, init, long_run_project,
     opamp_project, open, press, press_in_dialog, rc_project, rc_schematic,
@@ -71,7 +70,6 @@ fn rc_workflow_runs_saves_and_reopens_with_results(cx: &mut TestAppContext) {
         let viewer = w.active_tab().viewer.read(cx);
         assert!(viewer.result().is_some(), "the viewer shows the result");
         assert_eq!(viewer.setup(), &doc.plot);
-        assert!(matches!(w.active_tab().status, RunStatus::Finished { .. }));
         assert!(w.doc.dirty, "a new result is an unsaved change");
     });
     assert!(
@@ -211,7 +209,6 @@ fn a_circuit_without_ground_lists_a_netlist_error(cx: &mut TestAppContext) {
             w.doc.project.layout.diagnostics_open,
             "errors open the dock"
         );
-        assert_eq!(w.active_tab().status, RunStatus::Failed);
         assert!(!w.active_tab().has_result());
     });
     assert!(window.debug_bounds("diagnostics-dock").is_some());
@@ -245,7 +242,6 @@ fn stop_cancels_a_long_run_and_reports_it(cx: &mut TestAppContext) {
         workspace.read_with(cx, |w, _| !w.active_tab().is_running())
     });
     workspace.read_with(&window, |w, _| {
-        assert!(matches!(w.active_tab().status, RunStatus::Cancelled { .. }));
         assert!(w.doc.project.circuits[0].result.is_none());
         assert!(!w.doc.dirty);
     });
@@ -565,6 +561,35 @@ fn the_diagnostics_dock_toggles_from_the_keyboard(cx: &mut TestAppContext) {
         "layout changes are not edits"
     );
     window.simulate_keystrokes(primary!("j"));
+    assert!(window.debug_bounds("diagnostics-dock").is_none());
+    close(&mut window);
+}
+
+#[gpui_kit::test]
+fn the_schematic_status_bar_keeps_its_controls_in_the_schematic_pane(cx: &mut TestAppContext) {
+    init(cx);
+    let env = TestEnv::new();
+    let path = env.write_project("rc.xsim_proj", &rc_project());
+    let (workspace, mut window) = open(cx, &env, Some(&path));
+    run_and_wait(&workspace, &mut window);
+
+    let mut bounds = |id| {
+        window
+            .debug_bounds(id)
+            .unwrap_or_else(|| panic!("missing {id}"))
+    };
+    let status = bounds("schematic-status");
+    let problems = bounds("status-problems");
+    let zoom = bounds("schematic-zoom");
+    let waveforms = bounds("waveform-viewer");
+    assert!(problems.left() >= status.left() && problems.right() < status.center().x);
+    assert!(zoom.left() > status.center().x && zoom.right() <= status.right());
+    assert!(status.right() <= waveforms.left());
+    assert_eq!(status.bottom(), waveforms.bottom());
+
+    click("status-problems", &mut window);
+    assert!(window.debug_bounds("diagnostics-dock").is_some());
+    click("status-problems", &mut window);
     assert!(window.debug_bounds("diagnostics-dock").is_none());
     close(&mut window);
 }
@@ -1267,7 +1292,6 @@ fn a_crashed_run_reports_its_progress(cx: &mut TestAppContext) {
             w.doc.project.layout.diagnostics_open,
             "errors open the dock"
         );
-        assert!(matches!(w.active_tab().status, RunStatus::Failed));
     });
     close(&mut window);
 }
@@ -1324,11 +1348,7 @@ fn series_capacitors_run_with_a_warning(cx: &mut TestAppContext) {
         let (workspace, mut window) = open(cx, &env, Some(&path));
         run_and_wait(&workspace, &mut window);
         workspace.read_with(&window, |w, _| {
-            assert!(
-                matches!(w.active_tab().status, RunStatus::Finished { .. }),
-                "{analysis:?}: {:?}",
-                w.active_tab().status
-            );
+            assert!(w.active_tab().has_result(), "{analysis:?} succeeds");
             assert!(!w.doc.project.layout.diagnostics_open, "{analysis:?}");
             let counts = w.diagnostics.counts(w.active_tab().id);
             assert_eq!(counts.errors, 0, "{analysis:?}");
@@ -1763,7 +1783,6 @@ fn both_switches_turn_on_and_off_in_a_run(cx: &mut TestAppContext) {
         shown_problems(&workspace, &window)
     );
     workspace.read_with(&window, |w, _| {
-        assert!(matches!(w.active_tab().status, RunStatus::Finished { .. }));
         let stored = w.doc.project.circuits[0].result.as_ref().expect("a result");
         let result = &stored.result;
         let off = 1e6 / (1e6 + 1e3);
@@ -1833,7 +1852,6 @@ fn a_non_inverting_amplifier_runs_and_probes_its_output_current(cx: &mut TestApp
         shown_problems(&workspace, &window)
     );
     workspace.read_with(&window, |w, _| {
-        assert!(matches!(w.active_tab().status, RunStatus::Finished { .. }));
         let stored = w.doc.project.circuits[0].result.as_ref().expect("a result");
         let result = &stored.result;
         let value = |name: &str| {
@@ -1944,7 +1962,7 @@ fn a_renamed_control_source_fails_the_run_naming_it(cx: &mut TestAppContext) {
         "{message}"
     );
     workspace.read_with(&window, |w, _| {
-        assert_eq!(w.active_tab().status, RunStatus::Failed);
+        assert!(!w.active_tab().has_result());
     });
     close(&mut window);
 }

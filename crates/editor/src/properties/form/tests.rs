@@ -177,15 +177,15 @@ fn invalid_values_are_reported_on_their_field() {
     ] {
         form.set_text(FieldId::Value, text);
         assert_eq!(
-            form.status(&spec),
-            FieldStatus::Invalid(expected.into()),
+            form.field_error(&spec).as_deref(),
+            Some(expected),
             "{text:?}"
         );
         let errors = form.to_part().expect_err(text);
         assert_eq!(errors, vec![(FieldId::Value, expected.to_string())]);
     }
     form.set_text(FieldId::Value, "2.2k");
-    assert_eq!(form.status(&spec), FieldStatus::Valid("2.2 kΩ".into()));
+    assert_eq!(form.field_error(&spec), None);
 }
 
 #[test]
@@ -196,7 +196,7 @@ fn optional_fields_may_be_left_empty() {
     });
     let initial = form.value_fields()[1];
     form.set_text(FieldId::Initial, "");
-    assert_eq!(form.status(&initial), FieldStatus::Empty("Not set"));
+    assert_eq!(form.field_error(&initial), None);
     assert_eq!(
         form.pending_edit(),
         Ok(Some((
@@ -213,17 +213,14 @@ fn optional_fields_may_be_left_empty() {
 fn designators_must_be_unique_and_without_spaces() {
     let taken = HashSet::from(["R2".to_string()]);
     let mut form = PartForm::new("R1", &Part::default_for(PartKind::Resistor), taken);
-    assert_eq!(form.designator_status(), FieldStatus::Valid(String::new()));
+    assert_eq!(form.designator_error(), None);
     for (text, message) in [
         ("R2", "R2 is already used by another part"),
         ("  ", "Enter a designator, e.g. R1"),
         ("R 3", "Spaces are not allowed"),
     ] {
         form.set_text(FieldId::Designator, text);
-        assert_eq!(
-            form.designator_status(),
-            FieldStatus::Invalid(message.into())
-        );
+        assert_eq!(form.designator_error().as_deref(), Some(message));
         assert_eq!(form.errors()[0].0, FieldId::Designator);
     }
     form.set_text(FieldId::Designator, " Rload ");
@@ -246,8 +243,8 @@ fn designators_use_only_letters_digits_and_underscores() {
     ] {
         form.set_text(FieldId::Designator, text);
         assert_eq!(
-            form.designator_status(),
-            FieldStatus::Invalid(DESIGNATOR_CHARS.into()),
+            form.designator_error().as_deref(),
+            Some(DESIGNATOR_CHARS),
             "{text}"
         );
         assert_eq!(form.errors()[0].0, FieldId::Designator, "{text}");
@@ -255,11 +252,7 @@ fn designators_use_only_letters_digits_and_underscores() {
     }
     for text in ["R1", "Rload_2", "r_", "_R9", "VIN"] {
         form.set_text(FieldId::Designator, text);
-        assert_eq!(
-            form.designator_status(),
-            FieldStatus::Valid(String::new()),
-            "{text}"
-        );
+        assert_eq!(form.designator_error(), None, "{text}");
     }
 }
 
@@ -336,9 +329,9 @@ fn pulse_cycles_must_be_whole_and_sine_cycles_may_be_fractional() {
     let mut form = form(&Part::default_for(PartKind::VoltageSource));
     form.set_wave_kind(WaveKind::Pulse);
     let cycles = form.wave_fields()[7];
-    assert_eq!(form.status(&cycles), FieldStatus::Empty("Unlimited"));
+    assert_eq!(form.field_error(&cycles), None);
     form.set_text(cycles.id, "2.5");
-    assert!(matches!(form.status(&cycles), FieldStatus::Invalid(_)));
+    assert!(form.field_error(&cycles).is_some());
     form.set_text(cycles.id, "3");
     assert!(form.errors().is_empty());
     form.set_wave_kind(WaveKind::Sine);
@@ -395,7 +388,7 @@ fn ac_fields_are_empty_when_zero() {
     assert_eq!(form.text(FieldId::AcMagnitude), "");
     assert_eq!(form.text(FieldId::AcPhase), "");
     let fields = form.source_fields();
-    assert_eq!(form.status(&fields[1]), FieldStatus::Empty("None"));
+    assert_eq!(form.field_error(&fields[1]), None);
 }
 
 #[test]
@@ -454,8 +447,8 @@ fn rules_between_waveform_fields_are_reported_inline() {
     let period = form.wave_fields()[6];
     form.set_text(period.id, "100u");
     assert_eq!(
-        form.status(&period),
-        FieldStatus::Invalid("Must be at least rise + width + fall (500 µs)".into())
+        form.field_error(&period).as_deref(),
+        Some("Must be at least rise + width + fall (500 µs)")
     );
     assert_eq!(
         form.errors(),
@@ -656,7 +649,7 @@ fn the_control_source_is_chosen_from_the_voltage_sources() {
     assert!(form_without_sources.control_sources().is_empty());
     let status = form_without_sources.control_status();
     assert!(
-        matches!(&status, FieldStatus::Invalid(m) if m.contains("no voltage source")),
+        matches!(&status, Err(m) if m.contains("no voltage source")),
         "{status:?}"
     );
     assert!(
@@ -668,12 +661,12 @@ fn the_control_source_is_chosen_from_the_voltage_sources() {
     let mut form = form_without_sources.with_control_sources(vec!["Vin".into(), "Vsense".into()]);
     assert_eq!(
         form.control_status(),
-        FieldStatus::Invalid("V1 is not a voltage source in this schematic. Choose one.".into())
+        Err("V1 is not a voltage source in this schematic. Choose one.".into())
     );
     form.set_control("Vsense");
     assert_eq!(
         form.control_status(),
-        FieldStatus::Valid("Senses I(Vsense), the current into its + pin".into())
+        Ok("Senses I(Vsense), the current into its + pin".into())
     );
     let Ok(Some((_, Part::CurrentSwitch { control, .. }))) = form.pending_edit() else {
         panic!("choosing another source is an edit");
@@ -682,7 +675,7 @@ fn the_control_source_is_chosen_from_the_voltage_sources() {
     form.set_control("");
     let status = form.control_status();
     assert!(
-        matches!(&status, FieldStatus::Invalid(m) if m.starts_with("Choose")),
+        matches!(&status, Err(m) if m.starts_with("Choose")),
         "{status:?}"
     );
     for kind in [PartKind::Resistor, PartKind::VoltageSwitch] {

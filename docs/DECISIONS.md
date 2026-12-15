@@ -228,3 +228,18 @@ The owner reported a crash (exit 0xc0000409) when closing a second circuit tab. 
   - The macro-model has a 10 mV smooth knee at every limit and recovers from saturation in about 0.5 V/slew.
   - Supply current is split between V+ and V− over 1 µA. There is no quiescent current.
   - In open loop, Rin loads the inputs as documented.
+
+## D27 — Schematic text scales with the zoom (owner decision, 2026-12-15)
+
+Designators, values and net-label names grow and shrink with the zoom in proportion to the symbols, with no minimum or maximum pixel size. Their size at the default zoom is unchanged. As before, designators and values are hidden when zoomed far out (below 3.5 pixels per grid unit), where they would now be about 4 pixels tall.
+
+## D28 — Property windows: less text, source fields on one row (owner decision, 2026-12-15, amends D20)
+
+- In the voltage and current source windows, the DC value, AC magnitude and AC phase sit on the designator's row.
+- In the property windows of all parts, no text below an input box repeats its value, and the "Values accept SI prefixes" text at the bottom is gone. The space the texts took is closed.
+- A rejected value only turns its box's border red, with no error text. OK and Apply put the cursor in the first rejected box, as before.
+- **D28 implementation (for confirmation):**
+  - "General" and "DC & AC analysis" keep their headings, side by side. The window keeps its width.
+  - Rows of fields have 0.75 rem between them.
+  - The border is red while typing in the box too; a rejected box shows no grey focus ring.
+  - Texts that belong to no input box stay: "This project is read-only.", the current switch's "Senses I(V1)…" line, the hints under the capacitor, inductor and switch fields, and "Repeating needs at least two points" for PWL.

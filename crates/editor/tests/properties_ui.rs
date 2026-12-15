@@ -10,9 +10,9 @@
 
 use gpui_kit::component::Theme;
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, Bounds, Entity, Focusable as _, KeyDownEvent, KeyUpEvent,
-    Keystroke, Modifiers, Pixels, Point, ScrollDelta, ScrollEvent, TestAppContext,
-    VisualContext as _, VisualTestContext, WindowBounds, WindowOptions, px, size,
+    AnyWindowHandle, AppContext as _, Bounds, Entity, Focusable as _, Hsla, KeyDownEvent,
+    KeyUpEvent, Keystroke, Modifiers, Pixels, Point, ScaledPixels, ScrollDelta, ScrollEvent,
+    TestAppContext, VisualContext as _, VisualTestContext, WindowBounds, WindowOptions, px, size,
 };
 use xsim_editor::dialog_window;
 use xsim_editor::library_browser::{LibraryFilter, open_library};
@@ -183,14 +183,19 @@ fn keys(keystrokes: &str, cx: &mut VisualTestContext) {
     follow(cx);
 }
 
-/// Replaces the text of the input with debug selector `selector`.
-fn type_into(selector: &'static str, text: &str, cx: &mut VisualTestContext) {
-    click(selector, cx);
-    cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+/// The keystroke that selects all text of an input.
+fn select_all() -> &'static str {
+    if cfg!(target_os = "macos") {
         "cmd-a"
     } else {
         "ctrl-a"
-    });
+    }
+}
+
+/// Replaces the text of the input with debug selector `selector`.
+fn type_into(selector: &'static str, text: &str, cx: &mut VisualTestContext) {
+    click(selector, cx);
+    cx.simulate_keystrokes(select_all());
     cx.simulate_input(text);
     cx.run_until_parked();
 }
@@ -236,7 +241,7 @@ fn typing_a_value_and_pressing_enter_applies_one_undoable_edit(cx: &mut TestAppC
     open(&editor, 1, &mut cx);
     assert!(is_shown("field-Resistance", &mut cx));
     type_into("field-Resistance", "4.7k", &mut cx);
-    assert!(is_shown("field-Resistance-message", &mut cx));
+    assert!(!is_shown("field-Resistance-error", &mut cx));
     keys("enter", &mut cx);
     assert!(
         !is_shown("properties-ok", &mut cx),
@@ -1211,6 +1216,89 @@ fn the_preview_plot_is_balanced_in_its_box(cx: &mut TestAppContext) {
     }
 }
 
+/// The border colour of the box with debug selector `selector`: that of the
+/// bordered quad painted within its bounds.
+fn border_of(selector: &'static str, cx: &mut VisualTestContext) -> Hsla {
+    follow(cx);
+    scroll_into_view(selector, cx);
+    let bounds = shown(selector, cx);
+    cx.update(|window, _| {
+        let scale = window.scale_factor();
+        let quads = window.painted_quads();
+        let found = quads.iter().find(|quad| {
+            let near = |a: ScaledPixels, b: Pixels| (a.as_f32() - f32::from(b) * scale).abs() < 1.5;
+            near(quad.bounds.origin.x, bounds.left())
+                && near(quad.bounds.origin.y, bounds.top())
+                && near(quad.bounds.size.width, bounds.size.width)
+                && near(quad.bounds.size.height, bounds.size.height)
+                && quad.border_widths.left.as_f32() > 0.
+        });
+        found
+            .unwrap_or_else(|| panic!("{selector} should have a border"))
+            .border_color
+    })
+}
+
+fn theme_danger(cx: &mut VisualTestContext) -> Hsla {
+    cx.update(|_, cx| Theme::global(cx).danger)
+}
+
+fn theme_ring(cx: &mut VisualTestContext) -> Hsla {
+    cx.update(|_, cx| Theme::global(cx).ring)
+}
+
+/// D28: a source's DC & AC fields sit on the designator's row, in form
+/// order, for voltage and current sources alike; no text repeats the
+/// values, and the footer holds only the buttons.
+#[gpui_kit::test]
+fn source_dc_and_ac_fields_share_the_designator_row(cx: &mut TestAppContext) {
+    let parts = [
+        ("V1", Part::default_for(PartKind::VoltageSource)),
+        ("I1", Part::default_for(PartKind::CurrentSource)),
+    ];
+    let (editor, mut cx) = tall_editor_window(cx, schematic(&parts));
+    for font_size in SCALES {
+        set_font_size(font_size, &mut cx);
+        for id in [1, 2] {
+            let case = format!("{font_size} px, part {id}");
+            open(&editor, id, &mut cx);
+            let row = &SOURCE_FIELDS[..4];
+            let boxes: Vec<_> = row.iter().map(|field| shown(field, &mut cx)).collect();
+            for pair in boxes.windows(2) {
+                assert!(close(pair[0].top(), pair[1].top()), "{case}: one row");
+                assert!(
+                    close(pair[1].left() - pair[0].right(), px(0.75 * font_size)),
+                    "{case}: evenly spaced ({pair:?})"
+                );
+            }
+            assert_inside_dialog(row, &mut cx);
+            assert!(
+                shown("waveform-None", &mut cx).top() > boxes[0].bottom(),
+                "{case}: the transient section is below"
+            );
+            for field in row {
+                assert!(!is_shown(leaked(format!("{field}-message")), &mut cx));
+            }
+            assert!(!is_shown("properties-hint", &mut cx), "{case}");
+            let (ok, footer) = (
+                shown("properties-ok", &mut cx),
+                shown("dialog-footer", &mut cx),
+            );
+            assert!(
+                close(footer.right() - ok.right(), dialog_window::PADDING),
+                "{case}: the buttons stay on the right ({ok:?} in {footer:?})"
+            );
+            // Tab walks along the row.
+            click("field-Designator", &mut cx);
+            press("tab tab", &mut cx);
+            cx.simulate_input("x");
+            cx.run_until_parked();
+            assert!(is_shown("field-AC magnitude-error", &mut cx), "{case}");
+            press("escape", &mut cx);
+        }
+    }
+}
+
 /// The source fields, at most half as wide as before D20 (12.5 to 13.5 rem,
 /// 20.5 rem for the designator).
 const SOURCE_FIELDS: [&str; 6] = [
@@ -1271,7 +1359,6 @@ fn the_source_dialog_is_narrow_with_half_width_fields(cx: &mut TestAppContext) {
                 "field-AC phase",
                 "field-Pulsed value",
                 "field-Cycles",
-                "field-Cycles-message",
                 "waveform-preview",
                 "properties-cancel",
                 "properties-apply",
@@ -1290,13 +1377,6 @@ fn the_source_dialog_is_narrow_with_half_width_fields(cx: &mut TestAppContext) {
             close(preview.size.width, px(15. * font_size)),
             "{preview:?}"
         );
-        // The footer's input hint wraps beside the buttons.
-        let hint = shown("properties-hint", &mut cx);
-        assert!(
-            hint.size.height > px(1.5 * font_size),
-            "{font_size}: {hint:?}"
-        );
-        assert!(hint.right() <= shown("properties-cancel", &mut cx).left());
         click("waveform-PWL", &mut cx);
         assert_inside_dialog(
             &[
@@ -1318,10 +1398,11 @@ fn the_source_dialog_is_narrow_with_half_width_fields(cx: &mut TestAppContext) {
     }
 }
 
-/// D20: in the narrow fields, long labels and validation messages wrap
-/// inside their column, and the inputs of a row stay in line.
+/// D20: in the narrow fields, long labels wrap inside their column, and the
+/// inputs of a row stay in line. D28: an error only marks its box, so
+/// nothing moves while typing passes through invalid text.
 #[gpui_kit::test]
-fn long_labels_and_messages_wrap_inside_their_column(cx: &mut TestAppContext) {
+fn long_labels_wrap_and_errors_move_nothing(cx: &mut TestAppContext) {
     let (editor, mut cx) = tall_editor_window(cx, voltage_source());
     for font_size in SCALES {
         set_font_size(font_size, &mut cx);
@@ -1346,66 +1427,43 @@ fn long_labels_and_messages_wrap_inside_their_column(cx: &mut TestAppContext) {
         );
         assert!(close(shown("field-Rise delay", &mut cx).top(), input.top()));
 
-        click("waveform-SINE", &mut cx);
-        // "Frequency" and "Delay", then "Damping" and "Phase". Measured from
-        // the Frequency box, as the dialog may scroll to it at 200%.
-        let below_frequency = |cx: &mut VisualTestContext| {
-            shown("field-Damping", cx).top() - shown("field-Frequency", cx).top()
-        };
-        let next_row = below_frequency(&mut cx);
-        // Typing passes through invalid text ("-" of "-5", "1e" of "1e-3"):
-        // its one-line error does not move the rows below.
-        type_into("field-Frequency", "1e", &mut cx);
-        let error = shown("field-Frequency-error", &mut cx);
-        assert!(
-            close(error.size.height, px(font_size)),
-            "{font_size}: one line"
-        );
-        assert!(close(below_frequency(&mut cx), next_row));
-        // A longer error wraps inside its column and moves them down.
-        type_into("field-Frequency", "0", &mut cx);
-        let error = shown("field-Frequency-error", &mut cx);
-        let input = shown("field-Frequency", &mut cx);
-        assert!(
-            error.size.height > px(1.5 * font_size),
-            "{font_size}: wraps"
-        );
-        assert!(
-            error.left() >= input.left() - px(1.) && error.right() <= input.right() + px(1.),
-            "{font_size}: {error:?} under {input:?}"
-        );
-        assert!(close(shown("field-Delay", &mut cx).top(), input.top()));
-        let next = shown("field-Damping-label", &mut cx);
-        assert!(
-            error.bottom() <= next.top(),
-            "{font_size}: the next row moves down"
-        );
-        assert!(close(
-            shown("field-Damping", &mut cx).top(),
-            shown("field-Phase", &mut cx).top()
-        ));
-
-        // The longest message, a PULSE period shorter than the pulse.
-        click("waveform-PULSE", &mut cx);
-        type_into("field-Period", "100u", &mut cx);
-        let error = shown("field-Period-error", &mut cx);
-        let input = shown("field-Period", &mut cx);
-        assert!(
-            error.size.height > px(2.5 * font_size),
-            "{font_size}: wraps"
-        );
-        assert!(
-            error.right() <= input.right() + px(1.),
-            "{font_size}: {error:?}"
-        );
-        assert!(close(shown("field-Cycles", &mut cx).top(), input.top()));
-        assert_inside_dialog(&["field-Period-error", "field-Cycles-message"], &mut cx);
+        // Text that is no number yet, a number out of range, and a PULSE
+        // period shorter than the pulse.
+        for (kind, field, text) in [
+            ("waveform-SINE", "field-Frequency", "1e"),
+            ("waveform-SINE", "field-Frequency", "0"),
+            ("waveform-PULSE", "field-Period", "100u"),
+        ] {
+            let case = format!("{font_size} px, {field} {text}");
+            click(kind, &mut cx);
+            type_into(field, "1", &mut cx);
+            assert_eq!(border_of(field, &mut cx), theme_ring(&mut cx), "{case}");
+            let (input, dialog) = (shown(field, &mut cx), shown("dialog-0", &mut cx));
+            type_into(field, text, &mut cx);
+            let error = leaked(format!("{field}-error"));
+            assert!(close(shown(error, &mut cx).top(), input.top()), "{case}");
+            assert!(close(shown(error, &mut cx).size.height, input.size.height));
+            let after = shown("dialog-0", &mut cx);
+            assert!(close(after.size.height, dialog.size.height), "{case}");
+            // Red while it has the keyboard, and once it has not.
+            assert_eq!(border_of(field, &mut cx), theme_danger(&mut cx), "{case}");
+            click("field-AC phase", &mut cx);
+            assert_eq!(border_of(field, &mut cx), theme_danger(&mut cx), "{case}");
+            // OK brings the keyboard back to it: typing corrects it.
+            click("properties-ok", &mut cx);
+            assert!(is_shown("properties-ok", &mut cx), "{case}: stays open");
+            assert_eq!(border_of(field, &mut cx), theme_danger(&mut cx), "{case}");
+            press(select_all(), &mut cx);
+            cx.simulate_input("1");
+            cx.run_until_parked();
+            assert!(!is_shown(error, &mut cx), "{case}");
+        }
         press("escape", &mut cx);
     }
 }
 
 /// D20 narrows only the source dialog: the other parts keep their width
-/// and fields that share it, one message line each.
+/// and fields that share it.
 #[gpui_kit::test]
 fn other_part_dialogs_keep_their_layout(cx: &mut TestAppContext) {
     let parts = [
@@ -1449,17 +1507,10 @@ fn other_part_dialogs_keep_their_layout(cx: &mut TestAppContext) {
                 close(designator.size.width, column),
                 "{case}: {designator:?}"
             );
-            let message = shown("field-Designator-message", &mut cx);
-            assert!(
-                close(message.size.height, px(font_size)),
-                "{case}: one line"
-            );
-            // An invalid number keeps its message on one line, so the
-            // dialog does not grow.
+            // An invalid number only marks its box: the dialog does not grow.
             if id == 1 {
                 type_into("field-Resistance", "abc", &mut cx);
-                let error = shown("field-Resistance-error", &mut cx);
-                assert!(close(error.size.height, px(font_size)), "{case}: one line");
+                assert!(is_shown("field-Resistance-error", &mut cx), "{case}");
                 let grown = shown("dialog-0", &mut cx);
                 assert!(close(grown.size.height, dialog.size.height), "{case}");
             }
@@ -1520,10 +1571,9 @@ const PULSE_FIELDS: [&str; 8] = [
 
 /// D20 at 200%, with the dialog in a window of its own (D22) over the app's
 /// smallest window (900 × 560, see crates/desktop) or a 1200 × 900 one: the
-/// dialog keeps its form's width, stays on the 1920 × 1080 test screen and,
-/// being taller than the screen, scrolls its content above the footer,
-/// whose buttons stay in view (D24). The fields keep their width and
-/// nothing is cut off at the sides.
+/// dialog keeps its form's width and stays on the 1920 × 1080 test screen,
+/// short enough since D28 to show its whole form above the footer. The
+/// fields keep their width and nothing is cut off at the sides.
 fn assert_source_dialog_fits(width: f32, height: f32, cx: &mut TestAppContext) {
     let font_size = 32.;
     let (editor, mut cx) = editor_window_sized(cx, pulse_source(), width, height);
@@ -1554,8 +1604,8 @@ fn assert_source_dialog_fits(width: f32, height: f32, cx: &mut TestAppContext) {
     let content = shown("dialog-content", &mut cx);
     let footer = shown("dialog-footer", &mut cx);
     assert!(
-        content.bottom() > footer.top(),
-        "{case}: taller than the screen, so it scrolls above the footer"
+        content.bottom() <= footer.top() + px(1.),
+        "{case}: the whole form shows without scrolling ({content:?}, {footer:?})"
     );
     assert!(
         within(
@@ -1570,8 +1620,6 @@ fn assert_source_dialog_fits(width: f32, height: f32, cx: &mut TestAppContext) {
         assert!(within(bounds, footer), "{case}: {button} {bounds:?}");
     }
     assert_fully_shown(&case, &mut cx);
-    let hint = shown("properties-hint", &mut cx);
-    assert!(within_x(hint, dialog), "{case}: {hint:?}");
     for kind in ["None", "PULSE", "SINE", "EXP", "PWL", "SFFM"] {
         let button = shown(&format!("waveform-{kind}"), &mut cx);
         assert!(within_x(button, dialog), "{case}: {kind} {button:?}");
@@ -1607,17 +1655,6 @@ fn assert_source_dialog_fits(width: f32, height: f32, cx: &mut TestAppContext) {
             < shown("waveform-preview-end", &mut cx).left(),
         "{case}: the times do not collide"
     );
-    cx.simulate_event(ScrollEvent {
-        position: gpui_kit::point(viewport.width / 2., viewport.height / 2.),
-        delta: ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-4000.))),
-        ..ScrollEvent::default()
-    });
-    cx.run_until_parked();
-    let ok = shown("properties-ok", &mut cx);
-    assert!(
-        ok.top() >= px(0.) && ok.bottom() <= viewport.height,
-        "{case}: scrolled into view {ok:?}"
-    );
     click("properties-ok", &mut cx);
     assert!(!is_shown("properties-ok", &mut cx), "{case}: OK closes");
 }
@@ -1633,8 +1670,8 @@ fn the_source_dialog_fits_a_1200_by_900_window_at_200_percent(cx: &mut TestAppCo
 }
 
 /// D20: the PWL table shares the fields' column beside the preview, so its
-/// boxes are the narrowest of the dialog. Their units stay visible, and an
-/// order error and the repeat error wrap inside the column.
+/// boxes are the narrowest of the dialog. Their units stay visible, an
+/// order error marks its box and the repeat error wraps inside the column.
 #[gpui_kit::test]
 fn the_pwl_table_stays_usable_in_the_narrow_column(cx: &mut TestAppContext) {
     let parts = [
@@ -1668,15 +1705,14 @@ fn the_pwl_table_stays_usable_in_the_narrow_column(cx: &mut TestAppContext) {
             }
             // The first point is at 0 s: a second one there is out of order.
             type_into("pwl-time-1", "0", &mut cx);
-            let error = shown("pwl-time-1-error", &mut cx);
-            let time = shown("pwl-time-1", &mut cx);
-            assert!(
-                error.size.height > px(1.5 * font_size),
-                "{case}: wraps ({error:?})"
+            let (error, time) = (
+                shown("pwl-time-1-error", &mut cx),
+                shown("pwl-time-1", &mut cx),
             );
-            assert!(within_x(error, time), "{case}: {error:?} under {time:?}");
+            assert!(close(error.size.height, time.size.height), "{case}");
+            assert_eq!(border_of("pwl-time-1", &mut cx), theme_danger(&mut cx));
             assert!(close(shown("pwl-value-1", &mut cx).top(), time.top()));
-            assert!(shown("pwl-add", &mut cx).top() >= error.bottom(), "{case}");
+            assert!(shown("pwl-add", &mut cx).top() >= time.bottom(), "{case}");
             assert_inside_dialog(&["pwl-time-1-error", "pwl-add", "pwl-repeat"], &mut cx);
             // One point cannot repeat.
             click("pwl-remove-1", &mut cx);
@@ -1779,11 +1815,11 @@ fn every_unit_stays_inside_its_narrow_box(cx: &mut TestAppContext) {
     }
 }
 
-/// D20: the source's designator box is narrow too. A taken name's message
-/// wraps under it, and a current source's dialog is as narrow as a
-/// voltage source's.
+/// D20: a current source's dialog is as narrow as a voltage source's. A
+/// taken name turns the designator's box red (D28) and OK keeps the dialog
+/// open.
 #[gpui_kit::test]
-fn a_taken_source_designator_wraps_under_its_narrow_box(cx: &mut TestAppContext) {
+fn a_taken_source_designator_is_marked(cx: &mut TestAppContext) {
     let parts = [
         ("V1", Part::default_for(PartKind::VoltageSource)),
         ("V2", Part::default_for(PartKind::VoltageSource)),
@@ -1803,13 +1839,11 @@ fn a_taken_source_designator_wraps_under_its_narrow_box(cx: &mut TestAppContext)
             "{font_size}: {current:?} vs {dialog:?}"
         );
         type_into("field-Designator", "V1", &mut cx);
-        let error = shown("field-Designator-error", &mut cx);
-        let input = shown("field-Designator", &mut cx);
-        assert!(
-            error.size.height > px(1.5 * font_size),
-            "{font_size}: wraps ({error:?})"
+        assert_eq!(
+            border_of("field-Designator", &mut cx),
+            theme_danger(&mut cx),
+            "{font_size}"
         );
-        assert!(within_x(error, input), "{font_size}: {error:?} {input:?}");
         assert_inside_dialog(
             &["field-Designator-error", "field-DC value", "properties-ok"],
             &mut cx,
@@ -2120,7 +2154,7 @@ fn a_voltage_switch_edits_its_model_and_undoes_in_one_step(cx: &mut TestAppConte
     type_into("field-Off resistance (ROFF)", "1G", &mut cx);
     type_into("field-Threshold (VT)", "2.5", &mut cx);
     type_into("field-Hysteresis (VH)", "-500m", &mut cx);
-    assert!(is_shown("field-Hysteresis (VH)-message", &mut cx));
+    assert!(!is_shown("field-Hysteresis (VH)-error", &mut cx));
     press("enter", &mut cx);
     assert!(
         !is_shown("properties-ok", &mut cx),

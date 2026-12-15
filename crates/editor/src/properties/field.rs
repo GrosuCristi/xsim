@@ -1,9 +1,7 @@
-//! The field widget of the properties form: optional label, input with unit
-//! suffix, and a message line that shows the parsed value or the
-//! validation error. The message keeps at least one line, so a short
-//! message never shifts the layout; a long one wraps in narrow fields.
+//! The field widget of the properties form: optional label and an input
+//! with a unit suffix. A rejected value turns the input's border red; no
+//! text below the input repeats the value or explains the error (D28).
 
-use super::form::FieldStatus;
 use gpui_kit::component::{
     ActiveTheme as _, Sizable as _, StyledExt as _,
     input::{Input, InputState},
@@ -11,23 +9,20 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
-    div, prelude::FluentBuilder as _, rems,
+    div, prelude::FluentBuilder as _,
 };
-
-/// Height of one message line in rems.
-const MESSAGE_LINE: f32 = 1.;
 
 /// How one field is presented.
 pub(super) struct Field {
     /// Label above the input; `None` inside tables with column headers.
     pub label: Option<&'static str>,
-    /// Debug selector of the input; the message line gets `-message`, or
-    /// `-error` while the field is invalid, the label `-label` and the
-    /// unit `-unit`.
+    /// Debug selector of the input; the input also gets `-error` while the
+    /// field is invalid, the label `-label` and the unit `-unit`.
     pub selector: String,
     /// Unit symbol after the input (empty for none).
     pub unit: &'static str,
-    pub status: FieldStatus,
+    /// Whether the text is rejected.
+    pub invalid: bool,
     pub disabled: bool,
 }
 
@@ -36,25 +31,15 @@ pub(super) struct Field {
 pub(super) struct FieldParts {
     pub label: Option<AnyElement>,
     pub input: AnyElement,
-    pub message: AnyElement,
 }
 
 impl Field {
     pub(super) fn parts(self, input: &Entity<InputState>, cx: &App) -> FieldParts {
         let theme = cx.theme();
-        let (message, color, invalid) = match self.status {
-            FieldStatus::Valid(text) => (text, theme.muted_foreground, false),
-            FieldStatus::Empty(meaning) => (meaning.to_string(), theme.muted_foreground, false),
-            FieldStatus::Invalid(error) => (error, theme.danger, true),
-        };
-        let input_selector = self.selector.clone();
+        let error_selector = format!("{}-error", self.selector);
         let label_selector = format!("{}-label", self.selector);
         let unit_selector = format!("{}-unit", self.selector);
-        let message_selector = format!(
-            "{}-{}",
-            self.selector,
-            if invalid { "error" } else { "message" }
-        );
+        let input_selector = self.selector;
         let unit = self.unit;
         let input = Input::new(input)
             .small()
@@ -69,7 +54,11 @@ impl Field {
                         .child(unit),
                 )
             })
-            .when(invalid, |input| input.border_color(theme.danger));
+            // The kit's focus style paints the border in its own colour, so
+            // it would hide the error in the very field being typed in.
+            .when(self.invalid, |input| {
+                input.border_color(theme.danger).focus_bordered(false)
+            });
         FieldParts {
             label: self.label.map(|label| {
                 div()
@@ -82,21 +71,18 @@ impl Field {
             input: div()
                 .min_w_0()
                 .debug_selector(move || input_selector)
-                .child(input)
-                .into_any_element(),
-            message: div()
-                .min_w_0()
-                .min_h(rems(MESSAGE_LINE))
-                .line_height(rems(MESSAGE_LINE))
-                .text_xs()
-                .text_color(color)
-                .debug_selector(move || message_selector)
-                .child(message)
+                .child(
+                    div()
+                        .when(self.invalid, |input| {
+                            input.debug_selector(move || error_selector)
+                        })
+                        .child(input),
+                )
                 .into_any_element(),
         }
     }
 
-    /// The label, input and message stacked in one column.
+    /// The label and input stacked in one column.
     pub(super) fn render(self, input: &Entity<InputState>, cx: &App) -> AnyElement {
         let parts = self.parts(input, cx);
         v_flex()
@@ -104,7 +90,6 @@ impl Field {
             .gap_1()
             .children(parts.label)
             .child(parts.input)
-            .child(parts.message)
             .into_any_element()
     }
 }

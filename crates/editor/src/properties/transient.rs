@@ -42,7 +42,11 @@ const ROW_ACTION_WIDTH: f32 = 1.75;
 pub(super) const SOURCE_FORM_WIDTH: f32 = compact_width(2) + SIDE_GAP + PREVIEW_WIDTH;
 
 impl PropertiesView {
-    pub(super) fn transient_section(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// The transient section of a source; `None` for other kinds.
+    pub(super) fn transient_section(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.form.is_source() {
+            return None;
+        }
         let kind = self.form.wave_kind();
         let body = match kind {
             WaveKind::None => None,
@@ -52,7 +56,7 @@ impl PropertiesView {
                     .into_any_element(),
             ),
         };
-        section("Transient", cx)
+        let section = section("Transient", cx)
             .child(self.wave_selector(cx))
             .child(
                 div()
@@ -74,8 +78,8 @@ impl PropertiesView {
                         )
                         .child(self.preview(cx)),
                 )
-            })
-            .into_any_element()
+            });
+        Some(section.into_any_element())
     }
 
     /// The waveform types as one row of joined buttons. Each button handles
@@ -142,7 +146,6 @@ impl PropertiesView {
             .debug_selector(move || format!("pwl-remove-{n}"))
             .on_click(cx.listener(move |this, _, window, cx| this.remove_pwl_row(row, window, cx)));
         h_flex()
-            .items_start()
             .gap_2()
             .child(div().flex_1().child(self.numeric_field(
                 time,
@@ -194,6 +197,7 @@ impl PropertiesView {
                 ),
             );
         v_flex()
+            .pt_1()
             .child(actions)
             .when_some(repeat_error, |column, error| {
                 column.child(

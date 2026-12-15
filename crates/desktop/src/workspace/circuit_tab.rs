@@ -1,9 +1,9 @@
 //! Per-circuit views and runtime state.
 
 use super::Workspace;
+use super::diagnostics_dock::problem_counts;
 use crate::ids::TabId;
 use crate::simulation::runner::SimulationRun;
-use crate::simulation::summary::RunStatus;
 use gpui_kit::{prelude::*, *};
 use std::sync::Arc;
 use xsim_editor::{ProbeContext, SchematicEditor};
@@ -40,7 +40,6 @@ pub(super) struct CircuitTab {
     #[cfg(test)]
     pub probing: bool,
     pub run: Option<ActiveRun>,
-    pub status: RunStatus,
     _subscriptions: [Subscription; 3],
 }
 
@@ -58,10 +57,11 @@ impl CircuitTab {
         cx: &mut Context<Workspace>,
     ) -> Self {
         let (schematic, view) = (doc.schematic.clone(), doc.view);
+        let workspace = cx.weak_entity();
         let editor = cx.new(|cx| {
             let mut editor = SchematicEditor::new(schematic, view, cx);
             editor.set_read_only(read_only, cx);
-            editor
+            editor.with_status_bar_start(move |cx| problem_counts(&workspace, id, cx))
         });
         let viewer = cx.new(WaveformViewer::new);
         let subscriptions = [
@@ -84,7 +84,6 @@ impl CircuitTab {
             #[cfg(test)]
             probing: false,
             run: None,
-            status: RunStatus::Idle,
             _subscriptions: subscriptions,
         }
     }
